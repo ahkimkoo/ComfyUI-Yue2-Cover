@@ -386,8 +386,7 @@
       "widgets_values": [
         "whisper-small",
         "auto",
-        true,
-        ""
+        true
       ]
     }
   ],

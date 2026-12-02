@@ -154,8 +154,7 @@
           "shape": 6,
           "type": "STRING",
           "links": [
-            3,
-            16
+            3
           ]
         }
       ],
@@ -186,16 +185,6 @@
           "name": "audio",
           "type": "AUDIO",
           "link": 15
-        },
-        {
-          "localized_name": "abc",
-          "name": "abc",
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "abc"
-          },
-          "link": 16
         }
       ],
       "outputs": [
@@ -217,8 +206,7 @@
       "widgets_values": [
         "whisper-small",
         "auto",
-        true,
-        ""
+        true
       ]
     },
     {
@@ -325,8 +313,7 @@
       "widgets_values": [
         "whisper-small",
         "auto",
-        true,
-        ""
+        true
       ]
     },
     {
@@ -716,14 +703,6 @@
       10,
       0,
       "AUDIO"
-    ],
-    [
-      16,
-      3,
-      0,
-      10,
-      1,
-      "STRING"
     ],
     [
       17,

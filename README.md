@@ -224,7 +224,6 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 | **`whisper_model`** | 可选 | `COMBO` | `whisper-small` | 自动扫描 `ComfyUI/models/whisper/` 下所有本地 HuggingFace Whisper 目录，默认 `whisper-small`；也可切换 `whisper-medium`、`whisper-large-v3-turbo`、`whisper-base`、`whisper-tiny` 等。 |
 | **`asr_language`** | 可选 | `COMBO` | `auto` | 识别语种：`auto`、`zh`、`en`、`ja`、`ko`、`yue`。`auto` 对音频多窗口概率加权检测，遇到重伴奏也可直接手动指定语种。 |
 | **`lyrics_lookup`** | 可选 | `BOOLEAN` | `True` | **网易云在线歌词查询与纠错开关**。开启后自动检索标准带时间轴 LRC（整首或片段匹配）并纠正 Whisper 错别字；离线或原创词自动无损回退。 |
-| **`abc`** | 可选 | `STRING` | `""` | 可选接入 `SheetSage2 Audio to ABC` 输出；若未命中在线歌词，自动基于乐谱人声音符对漏唱段做二次重听补全。 |
 
 - **输出**：`lyrics`（`STRING`）——可直接接入 `YuE2VoiceCover` 的 `lyrics`（原曲歌词）或 `timbre_lyrics`（参考歌手歌词），也可先接入文本节点查看/手动微调后再传给主节点。
 

@@ -89,8 +89,9 @@ def test_node_schema_matches_requirements():
 
     asr_schema = YuE2AudioToLyrics.INPUT_TYPES()
     assert list(asr_schema["required"].keys()) == ["audio"]
-    assert list(asr_schema["optional"].keys()) == ["whisper_model", "asr_language", "lyrics_lookup", "abc"]
+    assert list(asr_schema["optional"].keys()) == ["whisper_model", "asr_language", "lyrics_lookup"]
     assert "style_hint" not in asr_schema["optional"]
+    assert "abc" not in asr_schema["optional"]
     assert asr_schema["optional"]["asr_language"][0] == ["auto", "zh", "en", "ja", "ko", "yue"]
     assert asr_schema["optional"]["whisper_model"][1]["default"] == "whisper-small"
     assert "whisper-small" in asr_schema["optional"]["whisper_model"][0]

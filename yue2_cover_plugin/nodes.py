@@ -77,14 +77,6 @@ class YuE2AudioToLyrics:
                         "tooltip": "Online lyrics lookup (NetEase Cloud Music LRC): upgrades recognized lyrics to official timed LRC and corrects Whisper typos (falls back silently if offline or for original songs).",
                     },
                 ),
-                "abc": (
-                    "STRING",
-                    {
-                        "multiline": True,
-                        "default": "",
-                        "tooltip": "Optional ABC score from `SheetSage2 Audio to ABC`. When connected, enables vocal-note unheard-span refilling if online lookup does not match.",
-                    },
-                ),
             },
         }
 
@@ -104,21 +96,13 @@ class YuE2AudioToLyrics:
         whisper_model: str = DEFAULT_WHISPER_DIRNAME,
         asr_language: str = "auto",
         lyrics_lookup: bool = True,
-        abc: str = "",
     ):
         checkpoints_dir = get_checkpoints_dir()
         resolved_lang = "" if asr_language == "auto" else asr_language
 
-        clean_abc = ""
-        if (abc or "").strip():
-            try:
-                clean_abc = sanitize_target_abc(abc)
-            except Exception as exc:
-                logger.warning("Ignoring invalid optional ABC in YuE2AudioToLyrics (%s).", exc)
-
         lyrics_out = transcribe_source_audio_to_lrc(
             source_audio=audio,
-            target_abc=clean_abc,
+            target_abc="",
             checkpoints_dir=checkpoints_dir,
             lyrics_lookup=lyrics_lookup,
             language_hint=resolved_lang,
