@@ -79,11 +79,10 @@ def test_node_schema_matches_requirements():
         "max_retries",
         "timbre_lyrics",
         "trim_seam",
-        "auto_key_match",
         "timbre",
         "audio_encoder",
     ]
-    for removed in ("ckpt_name", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model"):
+    for removed in ("ckpt_name", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model", "auto_key_match"):
         assert removed not in cover_schema["optional"]
     assert YuE2VoiceCover.RETURN_TYPES == ("AUDIO",)
     assert YuE2VoiceCover.RETURN_NAMES == ("audio",)

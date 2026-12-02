@@ -205,8 +205,7 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 | **`max_retries`** | `INT` | `3` | `1` ~ `6`（推荐 `3`） | 早停自动重试次数。若 YuE2 在参考前缀后提前结束，自动换派生种子重试。 |
 | **`timbre_lyrics`** | `STRING` | `""` | 任意歌词或 LRC | **连接 `timbre` 时必填**：参考音频 `timbre` 中歌手所唱的歌词。支持直接连接上游 **`YuE2 Audio to Lyrics`** 节点的输出（自动去除 LRC 时间戳）。 |
 | **`trim_seam`** | `BOOLEAN` | `True` | `True` / `False` | 切除前导参考音频后，自动检测并切除开头 15 秒内可能残留的静音间隙（`<-60 dB` 且持续 `>=0.4s`）并做 30ms 平滑淡入。 |
-| **`auto_key_match`** | `BOOLEAN` | `True` | `True` / `False` | **跨性别/跨音域自动全谱移调**。当目标曲人声中位音高与参考歌手音域相差 `>=5` 半音时自动同步移调，防止低音切男声/高音切女声。 |
-| **`timbre`** | `AUDIO` | *(未连接)* | 单段参考音色 | 可选：目标歌手音色参考音频（推荐 15–35s 清晰人声）。不连接时自动进入纯 `style` 模式。 |
+| **`timbre`** | `AUDIO` | *(未连接)* | 单段参考音色 | 可选：目标歌手音色参考音频（推荐 25–40s 完整乐句人声，原样编码不做裁剪，与 `Ornn8/yue2-cover` 一致）。不连接时自动进入纯 `style` 模式。 |
 | **`audio_encoder`** | `AUDIO_ENCODER` | *(未连接)* | SheetSage2 编码器 | 可选：接入官方 `Load Audio Encoder (sheetsage2)` 输出以复用显存实例。 |
 
 #### 输出（Outputs）

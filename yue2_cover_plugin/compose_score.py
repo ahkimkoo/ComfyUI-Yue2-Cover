@@ -185,14 +185,8 @@ def compose(reference_text: str, target_text: str, reference_audio_seconds: floa
     frame_unit = quarter_unit * 1500 / target.bpm
     boundary_step = quarter_unit * frame_unit.denominator
     boundary_quarters = boundary_step * math.ceil(original_quarters / boundary_step)
-    # If the target starts directly with a sung section (e.g. `% verse`), always ensure a short
-    # `% interlude` rest separator (`padding_quarters > 0`) so two `[Verse]` blocks never collide back-to-back.
-    target_secs = sections(target)
-    first_target_label = target_secs[0][1][2:].strip().lower() if target_secs else ""
-    if boundary_quarters == original_quarters and first_target_label not in ("intro", "interlude", "silence"):
-        boundary_quarters += boundary_step
     # Avoid (30n, 30n+1) seconds where MERT-v2 30s chunking would drop a sub-second tail
-    while (boundary_quarters * 60 / target.bpm) > 30 and Fraction(0) < (boundary_quarters * 60 / target.bpm) % 30 < 1:
+    while Fraction(0) < (boundary_quarters * 60 / target.bpm) % 30 < 1:
         boundary_quarters += boundary_step
 
     padding_quarters = boundary_quarters - original_quarters

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .abc_tools import parse_abc, sanitize_target_abc, transpose_abc
+from .abc_tools import parse_abc, sanitize_target_abc
 from .downloader import ensure_model, get_checkpoints_dir
 from .generator import (
     cut_prefix_and_trim_seam,
@@ -225,13 +225,6 @@ class YuE2VoiceCover:
                         "tooltip": "Trim leading dead air after cutting off the reference voice prefix.",
                     },
                 ),
-                "auto_key_match": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "tooltip": "Automatically transpose the target ABC score when the singer's vocal register differs by >=5 semitones (prevents male/female voice flipping on cross-gender covers).",
-                    },
-                ),
                 "timbre": (
                     "AUDIO",
                     {
@@ -271,7 +264,6 @@ class YuE2VoiceCover:
         max_retries: int = 3,
         timbre_lyrics: str = "",
         trim_seam: bool = True,
-        auto_key_match: bool = True,
         timbre: dict | None = None,
         audio_encoder=None,
     ):
@@ -338,31 +330,6 @@ class YuE2VoiceCover:
             audio_encoder=audio_encoder,
             checkpoints_dir=checkpoints_dir,
         )
-
-        # 2b. Optional automatic vocal-range key matching (prevents male/female voice flipping on cross-gender covers)
-        key_shift = 0
-        if auto_key_match and target_score.voices["Vocal"].notes:
-            ref_med = float(ref_info.get("vocal_midi_median", 0.0))
-            tgt_pitches = np.array([nt[1] for nt in target_score.voices["Vocal"].notes], dtype=np.float32)
-            tgt_med = float(np.median(tgt_pitches))
-            if ref_med > 0:
-                raw_shift = int(round(ref_med - tgt_med))
-                if abs(raw_shift) >= 5:
-                    tgt_p10 = float(np.percentile(tgt_pitches, 10))
-                    tgt_p90 = float(np.percentile(tgt_pitches, 90))
-                    if raw_shift > 0:
-                        key_shift = min(raw_shift, 7, max(0, int(round(80.0 - tgt_p90))))
-                    else:
-                        key_shift = max(raw_shift, -7, min(0, int(round(54.0 - tgt_p10))))
-                    if key_shift != 0:
-                        clean_target_abc = transpose_abc(clean_target_abc, key_shift)
-                        target_score = parse_abc(clean_target_abc)
-                        logger.info(
-                            "Auto key-matched target score by %+d semitones (ref_med=%.1f, tgt_med=%.1f).",
-                            key_shift,
-                            ref_med,
-                            tgt_med,
-                        )
 
         # 3. Unify tempo, compose [reference_bars][target_bars] ABC aligned to 25 Hz codec frame, and stretch/align audio
         comp_plan = build_reference_composite_plan(

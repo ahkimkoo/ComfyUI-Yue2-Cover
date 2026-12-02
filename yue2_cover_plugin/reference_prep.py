@@ -30,7 +30,7 @@ from .downloader import ensure_model, get_checkpoints_dir
 logger = logging.getLogger("ComfyUI-Yue2-Cover")
 
 MAX_STRETCH = 1.18
-PREP_VERSION = 4
+PREP_VERSION = 5
 READINGS = (("half-time", 2), ("double-time", 0.5))
 
 _CACHED_SHEETSAGE = {"path": None, "encoder": None}
@@ -50,50 +50,6 @@ def _audio_dict_to_np(timbre: dict) -> tuple[np.ndarray, int]:
     if wav_np.shape[1] > 2:
         wav_np = wav_np[:, :2]
     return np.ascontiguousarray(wav_np, dtype=np.float32), sr
-
-
-def _crop_best_vocal_window(wav_np: np.ndarray, sr: int, max_seconds: float = 30.0) -> np.ndarray:
-    """If the user passes a full song as `timbre`, pick the most active ~28s vocal window."""
-    # Trim extreme leading/trailing digital silence (<-65 dB) first
-    mono = wav_np.mean(axis=1)
-    win = max(1, int(sr * 0.05))
-    if len(mono) > win * 4:
-        rms = np.array([
-            np.sqrt(np.mean(mono[i * win : (i + 1) * win] ** 2) + 1e-12)
-            for i in range(len(mono) // win)
-        ])
-        active = np.where(20.0 * np.log10(np.maximum(rms, 1e-6)) > -62.0)[0]
-        if len(active) >= 4:
-            start_s = max(0, (int(active[0]) - 2) * win)
-            end_s = min(len(wav_np), (int(active[-1]) + 3) * win)
-            if end_s - start_s >= sr * 2:
-                wav_np = wav_np[start_s:end_s]
-                mono = wav_np.mean(axis=1)
-
-    total_sec = len(wav_np) / sr
-    if total_sec <= max_seconds:
-        # Avoid exact (30n, 30n+1)s MERT tail zone
-        if 30.0 < total_sec < 31.0:
-            wav_np = wav_np[: int(29.8 * sr)]
-        return wav_np
-
-    # If the user already supplied a short timbre clip (<=45s), take from the clean start
-    # instead of chopping mid-phrase in the middle of the clip.
-    if total_sec <= 45.0:
-        return wav_np[: int(min(max_seconds, 29.5) * sr)]
-
-    # For a full song (>45s), choose the ~28.0s window with strongest energy
-    target_len = int(min(max_seconds, 28.0) * sr)
-    hop = max(1, sr // 2)
-    best_score = -1.0
-    best_start = 0
-    for s in range(0, len(mono) - target_len + 1, hop):
-        seg = mono[s : s + target_len]
-        score = float(np.sqrt(np.mean(seg ** 2)))
-        if score > best_score:
-            best_score = score
-            best_start = s
-    return wav_np[best_start : best_start + target_len]
 
 
 def _get_sheetsage_encoder(audio_encoder=None, checkpoints_dir: str | Path | None = None):
@@ -166,9 +122,8 @@ def analyze_timbre_reference(
     timbre_lyrics: str,
     audio_encoder=None,
     checkpoints_dir: str | Path | None = None,
-    max_prompt_seconds: float = 30.0,
 ) -> dict:
-    """Analyze singer `timbre` AUDIO into `{wav_path, score_abc, true_bpm, first_note_seconds, first_note_quarter, seconds, lyrics}`."""
+    """Analyze singer `timbre` AUDIO verbatim (matching Ornn8/yue2-cover/tools/add_reference.py — no cropping)."""
     import comfy.audio
     import comfy.model_management
     from comfy.audio_encoders.sheetsage2_abc import events_to_abc
@@ -188,10 +143,9 @@ def analyze_timbre_reference(
     wav_np, sr = _audio_dict_to_np(timbre)
     if len(wav_np) < sr:
         raise ValueError("Timbre reference audio must be at least 1 second long.")
-    wav_cropped = _crop_best_vocal_window(wav_np, sr, max_seconds=max_prompt_seconds)
 
     # Resample to canonical 48 kHz stereo for deterministic hashing & alignment
-    wav_tensor = torch.from_numpy(wav_cropped.T)[None]  # [1, C, N]
+    wav_tensor = torch.from_numpy(wav_np.T)[None]  # [1, C, N]
     if wav_tensor.shape[1] == 1:
         wav_tensor = wav_tensor.repeat(1, 2, 1)
     if sr != 48000:
@@ -254,9 +208,6 @@ def analyze_timbre_reference(
     first_note_sec = vocal_onsets[0] if vocal_onsets else 0.0
     first_note_q = str(Fraction(parsed.voices["Vocal"].notes[0][0]))
 
-    vocal_pitches = [nt[1] for nt in parsed.voices["Vocal"].notes]
-    vocal_midi_median = float(np.median(vocal_pitches)) if vocal_pitches else 72.0
-
     meta = {
         "prep_version": PREP_VERSION,
         "score_bpm": parsed.bpm,
@@ -265,7 +216,6 @@ def analyze_timbre_reference(
         "first_note_quarter": first_note_q,
         "seconds": round(duration_sec, 3),
         "score_quarters": str(Fraction(parsed.voices["Vocal"].time)),
-        "vocal_midi_median": round(vocal_midi_median, 1),
     }
     score_file.write_text(ref_abc, encoding="utf-8")
     meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
