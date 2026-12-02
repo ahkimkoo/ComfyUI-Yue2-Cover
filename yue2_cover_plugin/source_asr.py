@@ -207,12 +207,17 @@ def transcribe_source_audio_to_lrc(
             wav_path=wav_path,
             language_hint=language_hint,
             checkpoints_dir=checkpoints_dir,
-            word_timestamps=True,
+            word_timestamps=bool(notes),
             detect_window_start=detect_begin,
             whisper_model=whisper_model,
         )
         prompt = ZH_PROMPT if lang in ("zh", "yue") else ""
         segments = _segments_of({"segments": raw_segs}, prompt)
+        # If strict noise/echo filtering dropped every segment even though Whisper returned text,
+        # retain raw non-empty segments so the node never silently returns "".
+        if not segments and raw_segs:
+            logger.warning("Whisper segments were all filtered by noise/echo heuristics; keeping raw segments as fallback.")
+            segments = [s for s in raw_segs if (s.get("text") or "").strip()]
 
         # If NetEase already finds a high-confidence published LRC match from pass 1,
         # return it directly without spending extra time refilling unheard spans.

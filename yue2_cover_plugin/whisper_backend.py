@@ -14,8 +14,7 @@ from pathlib import Path
 import re
 
 import numpy as np
-from scipy.ndimage import median_filter
-from scipy.signal import butter, istft, resample_poly, sosfiltfilt, stft
+from scipy.signal import resample_poly
 import soundfile as sf
 import torch
 
@@ -174,42 +173,6 @@ def load_audio_16k_mono(wav_path: str | Path) -> np.ndarray:
     return mono
 
 
-def enhance_vocals_for_asr(audio_16k: np.ndarray, sr: int = 16000) -> tuple[np.ndarray, float]:
-    """Suppress kick/bass (<110 Hz) and percussive drum transients via soft STFT HPSS for cleaner Whisper ASR.
-
-    Applied ONLY to the temporary 16 kHz ASR copy — never modifies the original audio used for
-    timbre matching (`drums` feature) or MERT-v2 voice encoding. Dry/acapella clips (`perc_ratio < 0.08`)
-    bypass HPSS subtraction automatically.
-    """
-    x = np.asarray(audio_16k, dtype=np.float32)
-    if len(x) < sr:
-        return x, 0.0
-    sos = butter(4, 110.0, btype="highpass", fs=sr, output="sos")
-    x_hp = sosfiltfilt(sos, x).astype(np.float32)
-
-    _, _, Z = stft(x_hp, fs=sr, nperseg=1024, noverlap=768)
-    mag = np.abs(Z)
-    h_mag = median_filter(mag, size=(1, 17))
-    p_mag = median_filter(mag, size=(17, 1))
-    h_pow = h_mag * h_mag
-    p_pow = p_mag * p_mag
-    tot = h_pow + p_pow + 1e-10
-    perc_ratio = float(p_pow.sum() / tot.sum())
-    if perc_ratio < 0.08:
-        out = x_hp
-    else:
-        # Gentle soft Wiener harmonic mask (35% percussive attenuation) so kick/snare transients
-        # are reduced without smearing vocal consonants or introducing STFT artifacts for Whisper.
-        mask = 0.65 + 0.35 * (h_pow / tot)
-        _, out = istft(Z * mask, fs=sr, nperseg=1024, noverlap=768)
-        out = out[: len(x)].astype(np.float32)
-
-    peak = float(np.max(np.abs(out))) + 1e-8
-    if peak > 0.98:
-        out = out * (0.95 / peak)
-    return out, perc_ratio
-
-
 SUPPORTED_ASR_LANGUAGES = ("zh", "en", "ja", "ko", "yue")
 
 
@@ -290,8 +253,18 @@ def _detect_language_hf(model, processor, audio_16k: np.ndarray, device: torch.d
     return "zh"
 
 
-def _chunks_to_segments(chunks: list[dict], offset_sec: float = 0.0, word_level: bool = False) -> list[dict]:
+def _chunks_to_segments(
+    chunks: list[dict],
+    offset_sec: float = 0.0,
+    word_level: bool = False,
+    fallback_text: str = "",
+    window_dur: float = 0.0,
+) -> list[dict]:
     if not chunks:
+        txt = (fallback_text or "").strip()
+        if txt:
+            e = round(offset_sec + max(1.0, window_dur), 3)
+            return [{"start": round(offset_sec, 3), "end": e, "text": txt, "words": [{"w": txt, "s": round(offset_sec, 3), "e": e}]}]
         return []
     if not word_level:
         segs = []
@@ -299,7 +272,11 @@ def _chunks_to_segments(chunks: list[dict], offset_sec: float = 0.0, word_level:
             txt = (ch.get("text") or "").strip()
             ts = ch.get("timestamp") or (0.0, 0.0)
             s = float(ts[0] or 0.0) + offset_sec
-            e = float(ts[1] if ts[1] is not None else s + 0.5) + offset_sec
+            raw_e = ts[1]
+            e = (float(raw_e) + offset_sec) if raw_e is not None else (s + max(1.5, window_dur * 0.25))
+            if e <= s + 0.1:
+                # Guard against collapsed (0.0, 0.0) timestamps so downstream noise filters don't drop real lyrics
+                e = max(s + 1.5, offset_sec + min(window_dur, 4.0) if window_dur > 0 else s + 1.5)
             if txt:
                 segs.append({"start": round(s, 3), "end": round(e, 3), "text": txt, "words": [{"w": txt, "s": round(s, 3), "e": round(e, 3)}]})
         return segs
@@ -382,20 +359,15 @@ def transcribe_audio_hf(
     model.eval()
 
     try:
-        raw_audio_16k = load_audio_16k_mono(wav_path)
+        audio_16k = load_audio_16k_mono(wav_path)
         hint = (language_hint or "").strip().lower()
         if hint in SUPPORTED_ASR_LANGUAGES:
             lang = hint
             lang_src = "hint"
         else:
-            # Run language detection on raw mono audio before HPSS so instrumental windows stay low-confidence
-            lang = _detect_language_hf(model, processor, raw_audio_16k, dev, dtype, start_sec=detect_window_start)
+            lang = _detect_language_hf(model, processor, audio_16k, dev, dtype, start_sec=detect_window_start)
             lang_src = "auto"
-        logger.info("Whisper ASR language=%s (source=%s, audio=%.1fs)", lang, lang_src, len(raw_audio_16k) / 16000.0)
-
-        audio_16k, perc_ratio = enhance_vocals_for_asr(raw_audio_16k, sr=16000)
-        if perc_ratio >= 0.08:
-            logger.info("Whisper ASR vocal-focus HPSS applied (percussive_ratio=%.3f)", perc_ratio)
+        logger.info("Whisper ASR language=%s (source=%s, audio=%.1fs)", lang, lang_src, len(audio_16k) / 16000.0)
 
         asr_pipe = pipeline(
             "automatic-speech-recognition",
@@ -407,10 +379,57 @@ def transcribe_audio_hf(
             device=dev,
         )
 
+        def _run_pass(
+            buf_16k: np.ndarray,
+            ts_setting,
+            g_kwargs: dict,
+            is_word_level: bool,
+        ) -> list[dict]:
+            segs_out: list[dict] = []
+            if clip_spans:
+                spans_list = clip_spans
+            elif len(buf_16k) > 30 * 16000:
+                dur = len(buf_16k) / 16000.0
+                win = 28.0
+                spans_list = []
+                t = 0.0
+                while t < dur - 0.5:
+                    spans_list.append([t, min(dur, t + win)])
+                    t += win
+            else:
+                spans_list = None
+
+            if spans_list:
+                for a, b in spans_list:
+                    s0 = max(0, int(a * 16000))
+                    s1 = min(len(buf_16k), int(b * 16000))
+                    if s1 - s0 < 1600:
+                        continue
+                    out = asr_pipe(buf_16k[s0:s1], return_timestamps=ts_setting, generate_kwargs=g_kwargs)
+                    segs_out.extend(
+                        _chunks_to_segments(
+                            out.get("chunks") or [],
+                            offset_sec=a,
+                            word_level=is_word_level,
+                            fallback_text=out.get("text") or "",
+                            window_dur=(s1 - s0) / 16000.0,
+                        )
+                    )
+            else:
+                out = asr_pipe(buf_16k, return_timestamps=ts_setting, generate_kwargs=g_kwargs)
+                segs_out = _chunks_to_segments(
+                    out.get("chunks") or [],
+                    offset_sec=0.0,
+                    word_level=is_word_level,
+                    fallback_text=out.get("text") or "",
+                    window_dur=len(buf_16k) / 16000.0,
+                )
+            return segs_out
+
         gen_kwargs: dict = {
             "language": lang,
             "task": "transcribe",
-            "temperature": 0.0,
+            "temperature": (0.0, 0.2, 0.4, 0.6),
             "condition_on_prev_tokens": False,
         }
         if lang in ("zh", "yue"):
@@ -420,33 +439,34 @@ def transcribe_audio_hf(
                 pass
 
         ts_mode = "word" if word_timestamps else True
-        all_segments: list[dict] = []
-        if clip_spans:
-            spans_to_run = clip_spans
-        elif len(audio_16k) > 30 * 16000:
-            # Slice long songs into 28s windows so Whisper stays accurate on every window
-            # without sequential long-form timestamp collapse.
-            dur = len(audio_16k) / 16000.0
-            win = 28.0
-            spans_to_run = []
-            t = 0.0
-            while t < dur - 0.5:
-                spans_to_run.append([t, min(dur, t + win)])
-                t += win
-        else:
-            spans_to_run = None
+        try:
+            all_segments = _run_pass(audio_16k, ts_mode, gen_kwargs, word_timestamps)
+        except Exception:
+            # Some transformers versions only accept scalar temperature
+            gen_kwargs["temperature"] = 0.0
+            all_segments = _run_pass(audio_16k, ts_mode, gen_kwargs, word_timestamps)
 
-        if spans_to_run:
-            for a, b in spans_to_run:
-                s0 = max(0, int(a * 16000))
-                s1 = min(len(audio_16k), int(b * 16000))
-                if s1 - s0 < 1600:
-                    continue
-                out = asr_pipe(audio_16k[s0:s1], return_timestamps=ts_mode, generate_kwargs=gen_kwargs)
-                all_segments.extend(_chunks_to_segments(out.get("chunks") or [], offset_sec=a, word_level=word_timestamps))
-        else:
-            out = asr_pipe(audio_16k, return_timestamps=ts_mode, generate_kwargs=gen_kwargs)
-            all_segments = _chunks_to_segments(out.get("chunks") or [], offset_sec=0.0, word_level=word_timestamps)
+        # Fallback 1: if pass 1 produced empty output, retry without prompt_ids using segment timestamps and mild temperature.
+        if not all_segments:
+            logger.warning("Whisper pass 1 returned empty segments; retrying without prompt_ids ...")
+            fb_kwargs = {
+                "language": lang,
+                "task": "transcribe",
+                "temperature": 0.2,
+                "condition_on_prev_tokens": False,
+            }
+            all_segments = _run_pass(audio_16k, True, fb_kwargs, False)
+
+        # Fallback 2: if timestamped decoding still produced empty output, decode plain text without timestamps
+        if not all_segments:
+            logger.warning("Whisper timestamped fallback returned empty; retrying plain-text decoding ...")
+            fb_kwargs2 = {
+                "language": lang,
+                "task": "transcribe",
+                "temperature": 0.4,
+                "condition_on_prev_tokens": False,
+            }
+            all_segments = _run_pass(audio_16k, False, fb_kwargs2, False)
 
         return lang, all_segments
     finally:

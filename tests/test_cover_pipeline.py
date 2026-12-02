@@ -388,24 +388,24 @@ def test_hf_whisper_dir_discovery_priority(tmp_path):
     assert chosen3.name == "whisper-base"
 
 
-def test_enhance_vocals_for_asr_suppresses_percussion_and_preserves_length():
-    from yue2_cover_plugin.whisper_backend import enhance_vocals_for_asr
+def test_chunks_to_segments_fallbacks_prevent_empty_asr():
+    from yue2_cover_plugin.source_asr import heard_noise
+    from yue2_cover_plugin.whisper_backend import _chunks_to_segments
 
-    sr = 16000
-    t = np.linspace(0.0, 2.0, 2 * sr, endpoint=False, dtype=np.float32)
-    # Harmonic vocal-range tone (440 Hz) + strong percussive impulses
-    harmonic = 0.25 * np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
-    rng = np.random.default_rng(0)
-    drums = np.zeros_like(harmonic)
-    for hit in range(0, len(drums) - 640, sr // 4):
-        env = np.exp(-np.linspace(0.0, 6.0, 640, dtype=np.float32))
-        drums[hit : hit + 640] = 0.6 * rng.standard_normal(640).astype(np.float32) * env
-    mixed = harmonic + drums
+    # 1. Empty chunks with non-empty fallback_text must still emit a segment
+    segs = _chunks_to_segments([], offset_sec=5.0, word_level=False, fallback_text="没有什么能够阻挡", window_dur=10.0)
+    assert len(segs) == 1
+    assert segs[0]["text"] == "没有什么能够阻挡"
+    assert segs[0]["start"] == 5.0 and segs[0]["end"] == 15.0
 
-    out, perc_ratio = enhance_vocals_for_asr(mixed, sr=sr)
-    assert out.shape == mixed.shape
-    assert perc_ratio > 0.08
-    # Pure harmonic bypasses HPSS subtraction cleanly
-    out_dry, dry_perc = enhance_vocals_for_asr(harmonic, sr=sr)
-    assert out_dry.shape == harmonic.shape
-    assert dry_perc < 0.08
+    # 2. Collapsed (0.0, 0.0) timestamp must not cause heard_noise to drop a real 16-char line
+    collapsed = _chunks_to_segments(
+        [{"text": "没有什么能够阻挡你对自由的向往", "timestamp": (0.0, 0.0)}],
+        offset_sec=0.0,
+        word_level=False,
+        window_dur=10.0,
+    )
+    assert len(collapsed) == 1
+    dur = collapsed[0]["end"] - collapsed[0]["start"]
+    assert dur >= 1.5
+    assert not heard_noise(collapsed[0]["text"], dur)

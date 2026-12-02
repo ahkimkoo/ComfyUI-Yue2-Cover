@@ -88,9 +88,8 @@ class YuE2AudioToLyrics:
     FUNCTION = "recognize_lyrics"
     CATEGORY = "audio/yue2"
     DESCRIPTION = (
-        "Recognize song or reference-clip lyrics from audio using HuggingFace Whisper "
-        "(`ComfyUI/models/whisper/`, default `whisper-small`) with built-in vocal-focus HPSS "
-        "preprocessing and optional NetEase Cloud Music LRC lookup."
+        "Recognize song or reference-clip lyrics directly from input audio using HuggingFace Whisper "
+        "(`ComfyUI/models/whisper/`, default `whisper-small`) with optional NetEase Cloud Music LRC lookup."
     )
 
     def recognize_lyrics(

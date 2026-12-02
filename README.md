@@ -235,7 +235,7 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 
 | 参数名 | 必填/可选 | 类型 | 默认值 | 详细作用与推荐设置 |
 | :--- | :---: | :--- | :---: | :--- |
-| **`audio`** | 必填 | `AUDIO` | *(连线输入)* | 待识别歌词的音频（原曲完整混音、干声或 `timbre` 参考歌手片段均可）。内部自动对送给 Whisper 的临时副本做 **110Hz 高通 + 软 HPSS 去鼓点人声增强**。 |
+| **`audio`** | 必填 | `AUDIO` | *(连线输入)* | 待识别歌词的音频（推荐接入前置人声分离后的纯人声，或直接接入原曲/参考音频；节点不对音频做任何滤波处理，原样送入 Whisper）。 |
 | **`whisper_model`** | 可选 | `COMBO` | `whisper-small` | 自动扫描 `ComfyUI/models/whisper/` 下所有本地 HuggingFace Whisper 目录，默认 `whisper-small`；也可切换 `whisper-medium`、`whisper-large-v3-turbo`、`whisper-base`、`whisper-tiny` 等。 |
 | **`asr_language`** | 可选 | `COMBO` | `auto` | 识别语种：`auto`、`zh`、`en`、`ja`、`ko`、`yue`。`auto` 对音频多窗口概率加权检测，遇到重伴奏也可直接手动指定语种。 |
 | **`lyrics_lookup`** | 可选 | `BOOLEAN` | `True` | **网易云在线歌词查询与纠错开关**。开启后自动检索标准带时间轴 LRC（整首或片段匹配）并纠正 Whisper 错别字；离线或原创词自动无损回退。 |
