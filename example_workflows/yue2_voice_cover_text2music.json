@@ -300,7 +300,8 @@
         "randomize",
         32,
         3,
-        true
+        true,
+        0
       ]
     },
     {

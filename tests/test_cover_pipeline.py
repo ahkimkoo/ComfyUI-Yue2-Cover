@@ -23,7 +23,7 @@ from yue2_cover_plugin.abc_tools import (
 from yue2_cover_plugin.compose_score import compose
 from yue2_cover_plugin.generator import cut_prefix_and_trim_seam, seam_start
 from yue2_cover_plugin.lyrics_planner import build_composite_lyrics_and_ties
-from yue2_cover_plugin.nodes import NODE_CLASS_MAPPINGS, YuE2AddTimbre, YuE2AudioToLyrics, YuE2VoiceCover
+from yue2_cover_plugin.nodes import NODE_CLASS_MAPPINGS, YuE2AddTimbre, YuE2AudioToLyrics, YuE2StyleBuilder, YuE2VoiceCover
 
 
 REF_ABC = """X:1
@@ -71,6 +71,7 @@ def test_node_schema_matches_requirements():
     assert "YuE2VoiceCover" in NODE_CLASS_MAPPINGS
     assert "YuE2AddTimbre" in NODE_CLASS_MAPPINGS
     assert "YuE2AudioToLyrics" in NODE_CLASS_MAPPINGS
+    assert "YuE2StyleBuilder" in NODE_CLASS_MAPPINGS
 
     cover_schema = YuE2VoiceCover.INPUT_TYPES()
     assert list(cover_schema["required"].keys()) == ["model", "clip", "vae", "abc", "style", "lyrics"]
@@ -79,9 +80,13 @@ def test_node_schema_matches_requirements():
         "steps",
         "max_retries",
         "trim_seam",
+        "transpose_semitones",
         "timbre_lib",
         "audio_encoder",
     ]
+    assert cover_schema["optional"]["transpose_semitones"][1]["default"] == 0
+    assert cover_schema["optional"]["transpose_semitones"][1]["min"] == -12
+    assert cover_schema["optional"]["transpose_semitones"][1]["max"] == 12
     for removed in ("ckpt_name", "timbre", "timbre_lyrics", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model", "auto_key_match"):
         assert removed not in cover_schema["optional"]
     assert YuE2VoiceCover.RETURN_TYPES == ("AUDIO", "STRING")
@@ -409,3 +414,33 @@ def test_chunks_to_segments_fallbacks_prevent_empty_asr():
     dur = collapsed[0]["end"] - collapsed[0]["start"]
     assert dur >= 1.5
     assert not heard_noise(collapsed[0]["text"], dur)
+
+
+def test_style_builder_multiselect_and_zero_llm_chinese_translation():
+    schema = YuE2StyleBuilder.INPUT_TYPES()
+    for field in ("language", "genre", "vocal", "instruments"):
+        assert field in schema["optional"]
+        assert schema["optional"][field][1]["multiselect"] is True
+    assert "custom_prompt" in schema["optional"]
+    assert YuE2StyleBuilder.RETURN_TYPES == ("STRING",)
+    assert YuE2StyleBuilder.RETURN_NAMES == ("style",)
+
+    node = YuE2StyleBuilder()
+    (style,) = node.build_style(
+        language=["中文/国语"],
+        genre=["华语流行", "抒情慢歌"],
+        vocal=["独唱女声", "温暖女声"],
+        instruments=["钢琴", "木吉他/原声吉他"],
+        custom_prompt="伤感、92BPM，无鼓点；自然录音棚，night drive mood",
+    )
+    assert "Mandarin" in style
+    assert "C-pop" in style and "ballad" in style
+    assert "solo female vocal" in style and "warm female vocal" in style
+    assert "piano" in style and "acoustic guitar" in style
+    assert "melancholic" in style and "92 BPM" in style and "no drums" in style
+    assert "natural studio recording" in style and "night drive mood" in style
+
+    # Compound Chinese phrase segmentation without LLM
+    (compound,) = node.build_style(custom_prompt="温暖抒情女声，重鼓点摇滚，120拍")
+    assert "warm" in compound and "emotional ballad" in compound and "female vocal" in compound
+    assert "heavy drums" in compound and "rock" in compound and "120 BPM" in compound

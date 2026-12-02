@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .abc_tools import parse_abc, sanitize_target_abc
+from .abc_tools import parse_abc, sanitize_target_abc, transpose_abc
 from .audio_features import select_best_reference
 from .downloader import ensure_model, get_checkpoints_dir
 from .generator import (
@@ -37,6 +37,13 @@ from .reference_prep import (
     build_reference_composite_plan,
 )
 from .source_asr import transcribe_source_audio_to_lrc
+from .style_builder import (
+    GENRE_TAGS,
+    INSTRUMENT_TAGS,
+    LANGUAGE_TAGS,
+    VOCAL_TAGS,
+    build_yue2_style_prompt,
+)
 from .whisper_backend import DEFAULT_WHISPER_DIRNAME, list_whisper_model_options
 
 logger = logging.getLogger("ComfyUI-Yue2-Cover")
@@ -272,6 +279,16 @@ class YuE2VoiceCover:
                         "tooltip": "Trim leading dead air after cutting off the reference voice prefix.",
                     },
                 ),
+                "transpose_semitones": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": -12,
+                        "max": 12,
+                        "step": 1,
+                        "tooltip": "Manual key transposition in semitones (0 = unchanged, matching Ornn8/yue2-cover). For cross-gender covers: use +3 to +5 for female vocal covering a male song (prevents switching to male voice), or -3 to -5 for male vocal covering a female song.",
+                    },
+                ),
                 "timbre_lib": (
                     "YUE2_TIMBRE_LIB",
                     {
@@ -310,6 +327,7 @@ class YuE2VoiceCover:
         steps: int = 32,
         max_retries: int = 3,
         trim_seam: bool = True,
+        transpose_semitones: int = 0,
         timbre_lib: list | None = None,
         audio_encoder=None,
     ):
@@ -319,6 +337,10 @@ class YuE2VoiceCover:
 
         # 1. Validate required ABC score and required lyrics
         clean_target_abc = sanitize_target_abc(abc)
+        shift = int(transpose_semitones or 0)
+        if shift != 0:
+            clean_target_abc = transpose_abc(clean_target_abc, shift)
+            logger.info("Transposed target ABC score by %+d semitones.", shift)
         working_lyrics = (lyrics or "").strip()
         if not working_lyrics:
             raise ValueError(
@@ -491,14 +513,97 @@ class YuE2VoiceCover:
         return (cover_audio, selected_timbre_str)
 
 
+class YuE2StyleBuilder:
+    """Zero-LLM Chinese-to-English official YuE2 style prompt builder (4 multi-select tag pickers + custom prompt)."""
+
+    SEARCH_ALIASES = ["yue2 style", "style builder", "style prompt", "风格标签", "风格提示词"]
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {},
+            "optional": {
+                "language": (
+                    list(LANGUAGE_TAGS.keys()),
+                    {
+                        "multiselect": True,
+                        "default": [],
+                        "tooltip": "语言标签（可多选，自动映射为 YuE2 官方英文语言标签，如 Mandarin / Cantonese / English / Japanese / Korean）。",
+                    },
+                ),
+                "genre": (
+                    list(GENRE_TAGS.keys()),
+                    {
+                        "multiselect": True,
+                        "default": [],
+                        "tooltip": "曲风/风格标签（可多选，自动映射为 YuE2 官方英文曲风标签，如 C-pop / ballad / city pop / rock / jazz）。",
+                    },
+                ),
+                "vocal": (
+                    list(VOCAL_TAGS.keys()),
+                    {
+                        "multiselect": True,
+                        "default": [],
+                        "tooltip": "人声与唱腔标签（可多选，自动映射为 YuE2 官方英文人声标签，如 solo female vocal / warm female vocal / raspy male vocal）。",
+                    },
+                ),
+                "instruments": (
+                    list(INSTRUMENT_TAGS.keys()),
+                    {
+                        "multiselect": True,
+                        "default": [],
+                        "tooltip": "乐器与编配标签（可多选，自动映射为 YuE2 官方英文乐器标签，如 piano / acoustic guitar / slap bass / brushed drums）。",
+                    },
+                ),
+                "custom_prompt": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "",
+                        "tooltip": "可选自由输入：支持中文或中英混合标签（用逗号/顿号/分号/换行分隔，无需 LLM，自动转换为 YuE2 官方英文 style 标签，如：温暖，抒情，92BPM，无吉他，自然录音棚）。",
+                    },
+                ),
+            },
+        }
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("style",)
+    FUNCTION = "build_style"
+    CATEGORY = "audio/yue2"
+    DESCRIPTION = (
+        "Build standard English YuE2 style prompts from 4 Chinese multi-select tag pickers "
+        "(language, genre, vocal, instruments) and/or free-form punctuation-separated Chinese/English tags "
+        "without requiring an LLM."
+    )
+
+    def build_style(
+        self,
+        language=None,
+        genre=None,
+        vocal=None,
+        instruments=None,
+        custom_prompt: str = "",
+    ):
+        style = build_yue2_style_prompt(
+            language=language,
+            genre=genre,
+            vocal=vocal,
+            instruments=instruments,
+            custom_prompt=custom_prompt,
+        )
+        return (style,)
+
+
 NODE_CLASS_MAPPINGS = {
     "YuE2VoiceCover": YuE2VoiceCover,
     "YuE2AddTimbre": YuE2AddTimbre,
     "YuE2AudioToLyrics": YuE2AudioToLyrics,
+    "YuE2StyleBuilder": YuE2StyleBuilder,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "YuE2VoiceCover": "YuE2 Voice Cover",
     "YuE2AddTimbre": "YuE2 Add Timbre",
     "YuE2AudioToLyrics": "YuE2 Audio to Lyrics",
+    "YuE2StyleBuilder": "YuE2 Style Builder",
 }
