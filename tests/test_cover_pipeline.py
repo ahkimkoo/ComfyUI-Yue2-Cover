@@ -23,7 +23,7 @@ from yue2_cover_plugin.abc_tools import (
 from yue2_cover_plugin.compose_score import compose
 from yue2_cover_plugin.generator import cut_prefix_and_trim_seam, seam_start
 from yue2_cover_plugin.lyrics_planner import build_composite_lyrics_and_ties
-from yue2_cover_plugin.nodes import NODE_CLASS_MAPPINGS, YuE2AudioToLyrics, YuE2VoiceCover
+from yue2_cover_plugin.nodes import NODE_CLASS_MAPPINGS, YuE2AddTimbre, YuE2AudioToLyrics, YuE2VoiceCover
 
 
 REF_ABC = """X:1
@@ -69,6 +69,7 @@ Z2|
 
 def test_node_schema_matches_requirements():
     assert "YuE2VoiceCover" in NODE_CLASS_MAPPINGS
+    assert "YuE2AddTimbre" in NODE_CLASS_MAPPINGS
     assert "YuE2AudioToLyrics" in NODE_CLASS_MAPPINGS
 
     cover_schema = YuE2VoiceCover.INPUT_TYPES()
@@ -77,15 +78,29 @@ def test_node_schema_matches_requirements():
         "seed",
         "steps",
         "max_retries",
-        "timbre_lyrics",
         "trim_seam",
-        "timbre",
+        "timbre_lib",
         "audio_encoder",
     ]
-    for removed in ("ckpt_name", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model", "auto_key_match"):
+    for removed in ("ckpt_name", "timbre", "timbre_lyrics", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model", "auto_key_match"):
         assert removed not in cover_schema["optional"]
-    assert YuE2VoiceCover.RETURN_TYPES == ("AUDIO",)
-    assert YuE2VoiceCover.RETURN_NAMES == ("audio",)
+    assert YuE2VoiceCover.RETURN_TYPES == ("AUDIO", "STRING")
+    assert YuE2VoiceCover.RETURN_NAMES == ("audio", "selected_timbre")
+
+    add_schema = YuE2AddTimbre.INPUT_TYPES()
+    assert list(add_schema["required"].keys()) == ["audio", "lyrics"]
+    assert list(add_schema["optional"].keys()) == ["name", "timbre_lib"]
+    assert YuE2AddTimbre.RETURN_TYPES == ("YUE2_TIMBRE_LIB",)
+    assert YuE2AddTimbre.RETURN_NAMES == ("timbre_lib",)
+
+    # Test chainable YuE2AddTimbre non-destructive behavior
+    adder = YuE2AddTimbre()
+    dummy_a1 = {"waveform": np.zeros((1, 2, 16000), dtype=np.float32), "sample_rate": 16000}
+    dummy_a2 = {"waveform": np.ones((1, 2, 16000), dtype=np.float32), "sample_rate": 16000}
+    (lib1,) = adder.add_timbre(audio=dummy_a1, lyrics="line one", name="ballad")
+    (lib2,) = adder.add_timbre(audio=dummy_a2, lyrics="line two", name="", timbre_lib=lib1)
+    assert len(lib1) == 1 and lib1[0]["name"] == "ballad"
+    assert len(lib2) == 2 and lib2[0]["name"] == "ballad" and lib2[1]["name"] == "timbre_2"
 
     asr_schema = YuE2AudioToLyrics.INPUT_TYPES()
     assert list(asr_schema["required"].keys()) == ["audio"]

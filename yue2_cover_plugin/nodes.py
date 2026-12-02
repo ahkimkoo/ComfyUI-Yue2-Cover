@@ -1,10 +1,12 @@
 """ComfyUI custom nodes for voice-preserving YuE2 song covers (Ornn8/yue2-cover).
 
-Two decoupled nodes designed to combine with ComfyUI's official YuE2 nodes:
-1. `YuE2AudioToLyrics`: Audio -> LRC/text lyrics via HuggingFace Whisper (`ComfyUI/models/whisper/`)
+Three decoupled nodes designed to combine with ComfyUI's official YuE2 nodes:
+1. `YuE2AudioToLyrics`: `audio -> lyrics` via HuggingFace Whisper (`ComfyUI/models/whisper/`)
    with optional NetEase Cloud Music online lyrics lookup & typo correction.
-2. `YuE2VoiceCover`: `(model, clip, vae, abc, style, lyrics, [timbre], [timbre_lyrics])` -> `audio`.
-   Does zero lyrics ASR internally.
+2. `YuE2AddTimbre`: Chainable builder `(audio, lyrics, [name], [timbre_lib]) -> timbre_lib`
+   mirroring `Ornn8/yue2-cover/tools/add_reference.py` (bundles each reference clip with its own lyrics).
+3. `YuE2VoiceCover`: `(model, clip, vae, abc, style, lyrics, [timbre_lib]) -> (audio, selected_timbre)`.
+   Supports 0 (pure-style), 1 (single reference), or 2+ (auto-selected best tempo match) references.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from .abc_tools import parse_abc, sanitize_target_abc
+from .audio_features import select_best_reference
 from .downloader import ensure_model, get_checkpoints_dir
 from .generator import (
     cut_prefix_and_trim_seam,
@@ -111,8 +114,77 @@ class YuE2AudioToLyrics:
         return (lyrics_out.strip(),)
 
 
+class YuE2AddTimbre:
+    """Chainable Reference Library Builder: `(audio, lyrics, [name], [timbre_lib]) -> timbre_lib`."""
+
+    SEARCH_ALIASES = ["yue2 timbre", "add timbre", "timbre library", "reference voice", "参考音色"]
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "audio": (
+                    "AUDIO",
+                    {
+                        "tooltip": "Singer voice reference clip (recommended 25-40s of clear singing, matching Ornn8/yue2-cover).",
+                    },
+                ),
+                "lyrics": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "",
+                        "tooltip": "Lyrics sung in this reference clip. Connect `YuE2 Audio to Lyrics` or paste manually.",
+                    },
+                ),
+            },
+            "optional": {
+                "name": (
+                    "STRING",
+                    {
+                        "multiline": False,
+                        "default": "",
+                        "tooltip": "Optional label for this reference clip (e.g. 'ballad', 'rock'). Defaults to timbre_1, timbre_2, ...",
+                    },
+                ),
+                "timbre_lib": (
+                    "YUE2_TIMBRE_LIB",
+                    {
+                        "tooltip": "Optional upstream `YUE2_TIMBRE_LIB` to chain multiple reference clips together.",
+                    },
+                ),
+            },
+        }
+
+    RETURN_TYPES = ("YUE2_TIMBRE_LIB",)
+    RETURN_NAMES = ("timbre_lib",)
+    FUNCTION = "add_timbre"
+    CATEGORY = "audio/yue2"
+    DESCRIPTION = (
+        "Bundle one singer reference audio clip with its own lyrics into a `YUE2_TIMBRE_LIB`. "
+        "Chain multiple `YuE2 Add Timbre` nodes to build a multi-clip reference library for automatic selection."
+    )
+
+    def add_timbre(
+        self,
+        audio: dict,
+        lyrics: str,
+        name: str = "",
+        timbre_lib: list | None = None,
+    ):
+        clean_lyrics = (lyrics or "").strip()
+        if not clean_lyrics:
+            raise ValueError(
+                "Empty `lyrics` in `YuE2 Add Timbre`. Provide the clip's lyrics or connect `YuE2 Audio to Lyrics`."
+            )
+        items = list(timbre_lib) if timbre_lib else []
+        label = (name or "").strip() or f"timbre_{len(items) + 1}"
+        items.append({"name": label, "audio": audio, "lyrics": clean_lyrics})
+        return (items,)
+
+
 class YuE2VoiceCover:
-    """Keep-Timbre YuE2 Song Cover Node: `(model, clip, vae, abc, style, lyrics, [timbre]) -> audio`."""
+    """Keep-Timbre YuE2 Song Cover Node: `(model, clip, vae, abc, style, lyrics, [timbre_lib]) -> (audio, selected_timbre)`."""
 
     SEARCH_ALIASES = ["yue2 cover", "voice cover", "timbre cover", "音色翻唱", "翻唱"]
 
@@ -194,14 +266,6 @@ class YuE2VoiceCover:
                         "tooltip": "Maximum fresh-seed attempts if YuE2 stops right after the forced voice prefix.",
                     },
                 ),
-                "timbre_lyrics": (
-                    "STRING",
-                    {
-                        "multiline": True,
-                        "default": "",
-                        "tooltip": "Lyrics sung in the `timbre` reference clip (required when `timbre` is connected; paste manually or connect `YuE2 Audio to Lyrics`).",
-                    },
-                ),
                 "trim_seam": (
                     "BOOLEAN",
                     {
@@ -209,10 +273,10 @@ class YuE2VoiceCover:
                         "tooltip": "Trim leading dead air after cutting off the reference voice prefix.",
                     },
                 ),
-                "timbre": (
-                    "AUDIO",
+                "timbre_lib": (
+                    "YUE2_TIMBRE_LIB",
                     {
-                        "tooltip": "Optional singer voice reference audio (15-35s). Leave unconnected to generate purely from `style` without voice cloning.",
+                        "tooltip": "Optional singer reference library from `YuE2 Add Timbre` (chain 1 to N clips). Leave unconnected for pure `style` mode without voice cloning.",
                     },
                 ),
                 "audio_encoder": (
@@ -224,15 +288,15 @@ class YuE2VoiceCover:
             },
         }
 
-    RETURN_TYPES = ("AUDIO",)
-    RETURN_NAMES = ("audio",)
+    RETURN_TYPES = ("AUDIO", "STRING")
+    RETURN_NAMES = ("audio", "selected_timbre")
     FUNCTION = "generate_cover"
     CATEGORY = "audio/yue2"
     DESCRIPTION = (
         "Zero-shot voice-preserving song cover based on Ornn8/yue2-cover. "
         "Connect `model`, `clip`, `vae` from Load Checkpoint (YuE2), `abc` from `SheetSage2 Audio to ABC` "
-        "or `YuE2 Generate ABC`, provide `style`, required `lyrics`, and optional single `timbre` (+ `timbre_lyrics`). "
-        "Use `YuE2 Audio to Lyrics` upstream for automatic Whisper lyrics recognition & online lookup."
+        "or `YuE2 Generate ABC`, provide `style`, required `lyrics`, and optional `timbre_lib` from one or more "
+        "chained `YuE2 Add Timbre` nodes (0 = pure style, 1 = single reference, 2+ = automatic best tempo match)."
     )
 
     def generate_cover(
@@ -246,9 +310,8 @@ class YuE2VoiceCover:
         seed: int = 42,
         steps: int = 32,
         max_retries: int = 3,
-        timbre_lyrics: str = "",
         trim_seam: bool = True,
-        timbre: dict | None = None,
+        timbre_lib: list | None = None,
         audio_encoder=None,
     ):
         import comfy.model_management
@@ -268,8 +331,10 @@ class YuE2VoiceCover:
         cot_mode = "full" if has_chords else "melody"
         target_seconds = float(target_score.voices["Vocal"].time) * 60.0 / target_score.bpm
 
+        entries = list(timbre_lib) if timbre_lib else []
+
         # === ZERO-TIMBRE PURE-STYLE MODE ===
-        if timbre is None:
+        if not entries:
             final_abc, target_lyrics, detected_lang = build_target_only_lyrics_and_ties(
                 target_abc=clean_target_abc,
                 user_lyrics=working_lyrics,
@@ -304,16 +369,28 @@ class YuE2VoiceCover:
                 receipt["chosen_seed"],
                 out_dur,
             )
-            return (full_audio,)
+            return (full_audio, "none (pure-style mode)")
 
-        # === SINGLE-TIMBRE VOICE-PRESERVING COVER MODE ===
-        # 2. Analyze single timbre clip (cached by SHA-256; never runs Whisper inside main node)
-        ref_info = analyze_timbre_reference(
-            timbre=timbre,
-            timbre_lyrics=timbre_lyrics,
-            audio_encoder=audio_encoder,
-            checkpoints_dir=checkpoints_dir,
+        # === VOICE-PRESERVING COVER MODE (1 OR MORE TIMBRE CLIPS) ===
+        # 2. Analyze each entry in `timbre_lib` (cached by SHA-256) and select best match when 2+
+        analyzed_refs = []
+        for idx, entry in enumerate(entries):
+            info = analyze_timbre_reference(
+                timbre=entry["audio"],
+                timbre_lyrics=entry["lyrics"],
+                audio_encoder=audio_encoder,
+                checkpoints_dir=checkpoints_dir,
+            )
+            info["name"] = entry.get("name") or f"timbre_{idx + 1}"
+            analyzed_refs.append(info)
+
+        ref_info, sel_report = select_best_reference(
+            candidates=analyzed_refs,
+            target_bpm=target_score.bpm,
+            target_drums=None,
         )
+        chosen_name = ref_info["name"]
+        chosen_idx = int(sel_report.get("selected_index", 0)) + 1
 
         # 3. Unify tempo, compose [reference_bars][target_bars] ABC aligned to 25 Hz codec frame, and stretch/align audio
         comp_plan = build_reference_composite_plan(
@@ -395,9 +472,15 @@ class YuE2VoiceCover:
             enable_trim_seam=trim_seam,
         )
 
+        selected_timbre_str = (
+            f"{chosen_name} [{chosen_idx}/{len(analyzed_refs)}] | "
+            f"rate={comp_plan['rate']:.3f}x ({comp_plan['tempo_reading']}), "
+            f"ref_bpm={ref_info['true_bpm']:.1f} -> target_bpm={target_score.bpm}"
+        )
         out_dur = cover_audio["waveform"].shape[-1] / cover_audio["sample_rate"]
         logger.info(
-            "YuE2VoiceCover finished: seed=%d, ref=%.2fs (%s, rate=%.3f), trimmed=%.2fs, cover=%.2fs, early_stops=%d",
+            "YuE2VoiceCover finished: selected=%s, seed=%d, ref=%.2fs (%s, rate=%.3f), trimmed=%.2fs, cover=%.2fs, early_stops=%d",
+            chosen_name,
             receipt["chosen_seed"],
             comp_plan["reference_seconds"],
             comp_plan["tempo_reading"],
@@ -406,15 +489,17 @@ class YuE2VoiceCover:
             out_dur,
             len(receipt["early_stops"]),
         )
-        return (cover_audio,)
+        return (cover_audio, selected_timbre_str)
 
 
 NODE_CLASS_MAPPINGS = {
     "YuE2VoiceCover": YuE2VoiceCover,
+    "YuE2AddTimbre": YuE2AddTimbre,
     "YuE2AudioToLyrics": YuE2AudioToLyrics,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "YuE2VoiceCover": "YuE2 Voice Cover",
+    "YuE2AddTimbre": "YuE2 Add Timbre",
     "YuE2AudioToLyrics": "YuE2 Audio to Lyrics",
 }

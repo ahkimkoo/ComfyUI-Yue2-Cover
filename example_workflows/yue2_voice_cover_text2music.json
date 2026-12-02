@@ -1,8 +1,8 @@
 {
   "id": "e10f7c4a-91b2-4e28-8d14-7c92a4018002",
   "revision": 0,
-  "last_node_id": 6,
-  "last_link_id": 9,
+  "last_node_id": 7,
+  "last_link_id": 10,
   "nodes": [
     {
       "id": 1,
@@ -225,7 +225,7 @@
       "id": 4,
       "type": "YuE2VoiceCover",
       "pos": [
-        900,
+        1220,
         120
       ],
       "size": [
@@ -233,58 +233,60 @@
         540
       ],
       "flags": {},
-      "order": 4,
+      "order": 5,
       "mode": 0,
       "inputs": [
         {
+          "localized_name": "model",
           "name": "model",
           "type": "MODEL",
           "link": 4
         },
         {
+          "localized_name": "clip",
           "name": "clip",
           "type": "CLIP",
           "link": 5
         },
         {
+          "localized_name": "vae",
           "name": "vae",
           "type": "VAE",
           "link": 6
         },
         {
+          "localized_name": "abc",
           "name": "abc",
           "type": "STRING",
+          "widget": {
+            "name": "abc"
+          },
           "link": 2
         },
         {
-          "name": "timbre",
-          "type": "AUDIO",
-          "link": 3
-        },
-        {
-          "name": "audio_encoder",
-          "type": "AUDIO_ENCODER",
-          "link": null
-        },
-        {
-          "localized_name": "timbre_lyrics",
-          "name": "timbre_lyrics",
+          "localized_name": "timbre_lib",
+          "name": "timbre_lib",
           "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "timbre_lyrics"
-          },
-          "link": 9
+          "type": "YUE2_TIMBRE_LIB",
+          "link": 10
         }
       ],
       "outputs": [
         {
+          "localized_name": "audio",
           "name": "audio",
           "type": "AUDIO",
+          "slot_index": 0,
           "links": [
             7
-          ],
-          "slot_index": 0
+          ]
+        },
+        {
+          "localized_name": "selected_timbre",
+          "name": "selected_timbre",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": []
         }
       ],
       "properties": {
@@ -298,7 +300,6 @@
         "randomize",
         32,
         3,
-        "",
         true
       ]
     },
@@ -306,15 +307,15 @@
       "id": 5,
       "type": "SaveAudio",
       "pos": [
-        1400,
-        200
+        1720,
+        120
       ],
       "size": [
         360,
         140
       ],
       "flags": {},
-      "order": 5,
+      "order": 6,
       "mode": 0,
       "inputs": [
         {
@@ -388,6 +389,64 @@
         "auto",
         true
       ]
+    },
+    {
+      "id": 7,
+      "type": "YuE2AddTimbre",
+      "pos": [
+        860,
+        620
+      ],
+      "size": [
+        300,
+        160
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "title": "YuE2 Add Timbre",
+      "inputs": [
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3
+        },
+        {
+          "localized_name": "lyrics",
+          "name": "lyrics",
+          "type": "STRING",
+          "widget": {
+            "name": "lyrics"
+          },
+          "link": 9
+        },
+        {
+          "localized_name": "timbre_lib",
+          "name": "timbre_lib",
+          "shape": 7,
+          "type": "YUE2_TIMBRE_LIB",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "timbre_lib",
+          "name": "timbre_lib",
+          "type": "YUE2_TIMBRE_LIB",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "YuE2AddTimbre"
+      },
+      "widgets_values": [
+        "",
+        "timbre_1"
+      ]
     }
   ],
   "links": [
@@ -411,8 +470,8 @@
       3,
       3,
       0,
-      4,
-      4,
+      7,
+      0,
       "AUDIO"
     ],
     [
@@ -459,9 +518,17 @@
       9,
       6,
       0,
-      4,
-      6,
+      7,
+      1,
       "STRING"
+    ],
+    [
+      10,
+      7,
+      0,
+      4,
+      4,
+      "YUE2_TIMBRE_LIB"
     ]
   ],
   "groups": [],

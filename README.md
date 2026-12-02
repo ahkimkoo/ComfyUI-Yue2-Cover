@@ -170,20 +170,22 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 
 ## 5. 节点参数全解
 
-插件提供两个职责清晰、完全解耦的节点：
-- **`YuE2 Voice Cover`**：纯翻唱/合成主节点（不做歌词识别，不加载 Whisper）。
-- **`YuE2 Audio to Lyrics`**：独立歌词识别与网易云查词节点（输入音频 → 输出 LRC/纯文本歌词，可分别接给主节点的 `lyrics` 或 `timbre_lyrics`）。
+插件提供三个职责清晰、完全解耦的节点：
+- **`YuE2 Voice Cover`**：纯翻唱/合成主节点（支持 0 / 1 / N 段参考音色，不做歌词识别，不加载 Whisper）。
+- **`YuE2 Add Timbre`**：链式参考音色库构建节点（将每段参考音频与它自己的歌词打包成 `YUE2_TIMBRE_LIB`，可无限串联，对应 `Ornn8/yue2-cover/tools/add_reference.py`）。
+- **`YuE2 Audio to Lyrics`**：独立歌词识别与网易云查词节点（输入音频 → 输出 LRC/纯文本歌词，可分别接给主节点 `lyrics` 或 `YuE2 Add Timbre` 的 `lyrics`）。
 
 ---
 
 ### 5.1 主节点：`YuE2 Voice Cover`
 
-#### 两种音色工作模式（根据是否接入 `timbre` 自动切换）
+#### 三种音色工作模式（根据 `timbre_lib` 中的参考数量自动切换）
 
-| 是否接入 `timbre` | 自动触发的模式 | 行为说明 |
+| `timbre_lib` 中的参考数 | 自动触发的模式 | 行为说明 |
 | :---: | :--- | :--- |
-| **不接入** | **纯 `style` 自由唱腔模式** | 不使用参考人声克隆、不挂载 v9 NAR LoRA；完全根据 `abc` 乐谱、`lyrics` 歌词与 `style` 风格描述直接生成完整歌曲。 |
-| **接入 1 段 `timbre`** | **保持音色翻唱模式** | 需同时提供 `timbre_lyrics`（手动粘贴或连接上游 `YuE2 Audio to Lyrics`），提取 MERT-v2 L20 + Joint-v9 语义前缀，零样本保持该歌手音色完成翻唱。 |
+| **0 段**（不连 `timbre_lib`） | **纯 `style` 自由唱腔模式** | 不使用参考人声克隆、不挂载 v9 NAR LoRA；完全根据 `abc` 乐谱、`lyrics` 歌词与 `style` 风格描述生成歌曲，`selected_timbre` 输出 `none (pure-style mode)`。 |
+| **1 段**（连 1 个 `YuE2 Add Timbre`） | **单参考音色翻唱模式** | 提取该音频的 MERT-v2 L20 + Joint-v9 语义前缀，零样本保持该歌手音色完成翻唱。 |
+| **2–N 段**（串联多个 `YuE2 Add Timbre`） | **多参考库智能择优模式** | 自动分析库中每段参考音频的真实 BPM，按 `Ornn8/yue2-cover` 规则自动挑选与目标歌曲节拍拉伸率最小（$\le 1.18\times$）的一段，并在 `selected_timbre` 输出选中项详情。 |
 
 #### 必选输入（Required）
 
@@ -193,7 +195,7 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 | **`clip`** | `CLIP` | *(连线输入)* | 接入官方 `Load Checkpoint`（YuE2）的 `CLIP` 输出。 |
 | **`vae`** | `VAE` | *(连线输入)* | 接入官方 `Load Checkpoint`（YuE2）的 `VAE` 输出。 |
 | **`abc`** | `STRING` | `""` | **必填：目标歌曲的 ABC 乐谱**。连接官方 `SheetSage2 Audio to ABC`（原曲扒谱翻唱）或 `YuE2 Generate ABC`（AI 作曲）的输出，也可手动粘贴双声部或单声部 ABC 乐谱。 |
-| **`style`** | `STRING` | `Mandarin female vocal, emotional C-pop ballad, ...` | **目标编曲、曲风与人声风格标签**（英文逗号分隔效果最佳）。决定最终伴奏乐器、情绪与制作质感；未接 `timbre` 时同时决定歌手音色。 |
+| **`style`** | `STRING` | `Mandarin female vocal, emotional C-pop ballad, ...` | **目标编曲、曲风与人声风格标签**（英文逗号分隔效果最佳）。决定最终伴奏乐器、情绪与制作质感；未接 `timbre_lib` 时同时决定歌手音色。 |
 | **`lyrics`** | `STRING` | `""` | **必填：最终要唱出来的目标歌曲歌词**（不可留空）。支持 `[Verse]`/`[Chorus]` 分段标签、LRC `[mm:ss.xx]` 时间轴歌词或普通逐行纯文本；可直接连接上游 **`YuE2 Audio to Lyrics`** 节点的输出。 |
 
 #### 可选参数与端口（Optional）
@@ -203,9 +205,8 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 | **`seed`** | `INT` | `42` | `0` ~ `2^64 - 1` | 随机种子。控制 AR 语义采样与 NAR 声学解码。 |
 | **`steps`** | `INT` | `32` | `4` ~ `128`（推荐 `24`–`48`） | NAR 流匹配去噪步数（二阶 `dpm_2` + `sgm_uniform`，`32` 步等效 `64` 次 ODE 评估）。 |
 | **`max_retries`** | `INT` | `3` | `1` ~ `6`（推荐 `3`） | 早停自动重试次数。若 YuE2 在参考前缀后提前结束，自动换派生种子重试。 |
-| **`timbre_lyrics`** | `STRING` | `""` | 任意歌词或 LRC | **连接 `timbre` 时必填**：参考音频 `timbre` 中歌手所唱的歌词。支持直接连接上游 **`YuE2 Audio to Lyrics`** 节点的输出（自动去除 LRC 时间戳）。 |
 | **`trim_seam`** | `BOOLEAN` | `True` | `True` / `False` | 切除前导参考音频后，自动检测并切除开头 15 秒内可能残留的静音间隙（`<-60 dB` 且持续 `>=0.4s`）并做 30ms 平滑淡入。 |
-| **`timbre`** | `AUDIO` | *(未连接)* | 单段参考音色 | 可选：目标歌手音色参考音频（推荐 25–40s 完整乐句人声，原样编码不做裁剪，与 `Ornn8/yue2-cover` 一致）。不连接时自动进入纯 `style` 模式。 |
+| **`timbre_lib`** | `YUE2_TIMBRE_LIB` | *(未连接)* | 参考音色库 | 可选：接入一个或多个串联的 **`YuE2 Add Timbre`** 输出。不连接时自动进入纯 `style` 模式。 |
 | **`audio_encoder`** | `AUDIO_ENCODER` | *(未连接)* | SheetSage2 编码器 | 可选：接入官方 `Load Audio Encoder (sheetsage2)` 输出以复用显存实例。 |
 
 #### 输出（Outputs）
@@ -213,10 +214,24 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 | 输出名 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | **`audio`** | `AUDIO` | 合成后的完整歌曲（`48000 Hz` 双声道立体声）。 |
+| **`selected_timbre`** | `STRING` | 显示本次实际选中的参考音色名称、索引及节拍匹配详情（如 `ballad [1/2] \| rate=1.033x (direct), ref_bpm=86.9 -> target_bpm=90`；0 参考时为 `none (pure-style mode)`）。 |
 
 ---
 
-### 5.2 独立识词节点：`YuE2 Audio to Lyrics`
+### 5.2 参考音色库构建节点：`YuE2 Add Timbre`
+
+| 参数名 | 必填/可选 | 类型 | 默认值 | 详细作用与推荐设置 |
+| :--- | :---: | :--- | :---: | :--- |
+| **`audio`** | 必填 | `AUDIO` | *(连线输入)* | 目标歌手音色参考音频（推荐 25–40s 完整乐句人声，原样编码不做裁剪，与 `Ornn8/yue2-cover` 一致）。 |
+| **`lyrics`** | 必填 | `STRING` | `""` | 该段参考音频中歌手所唱的歌词（支持直接连接 **`YuE2 Audio to Lyrics`** 输出，自动剥离 LRC 时间戳）。 |
+| **`name`** | 可选 | `STRING` | `""` | 为该段参考音色起一个易读的名称（如 `慢歌抒情`、`摇滚快歌`），留空自动编号 `timbre_1`、`timbre_2`…。 |
+| **`timbre_lib`** | 可选 | `YUE2_TIMBRE_LIB` | *(未连接)* | 接入上一个 `YuE2 Add Timbre` 的输出，即可无限串联多段参考音色。 |
+
+- **输出**：`timbre_lib`（`YUE2_TIMBRE_LIB`）——接入下一个 `YuE2 Add Timbre` 或直接接入主节点 `YuE2 Voice Cover`。
+
+---
+
+### 5.3 独立识词节点：`YuE2 Audio to Lyrics`
 
 | 参数名 | 必填/可选 | 类型 | 默认值 | 详细作用与推荐设置 |
 | :--- | :---: | :--- | :---: | :--- |
