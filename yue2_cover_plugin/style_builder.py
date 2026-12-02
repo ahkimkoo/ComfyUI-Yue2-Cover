@@ -329,9 +329,13 @@ def _normalize_selection(value) -> list[str]:
     if value is None:
         return []
     if isinstance(value, str):
-        return [value] if value.strip() else []
+        # Split comma/semicolon/newline-separated selections (preserve '/' inside label names like "中文/国语")
+        return [p.strip() for p in re.split(r"[,，、;；|\n]+", value) if p.strip()]
     if isinstance(value, (list, tuple)):
-        return [str(v) for v in value if str(v).strip()]
+        out: list[str] = []
+        for v in value:
+            out.extend(_normalize_selection(str(v)))
+        return out
     return []
 
 

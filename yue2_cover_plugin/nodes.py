@@ -514,7 +514,7 @@ class YuE2VoiceCover:
 
 
 class YuE2StyleBuilder:
-    """Zero-LLM Chinese-to-English official YuE2 style prompt builder (4 multi-select tag pickers + custom prompt)."""
+    """Zero-LLM Chinese-to-English official YuE2 style prompt builder with interactive multi-select tag pills."""
 
     SEARCH_ALIASES = ["yue2 style", "style builder", "style prompt", "风格标签", "风格提示词"]
 
@@ -524,35 +524,35 @@ class YuE2StyleBuilder:
             "required": {},
             "optional": {
                 "language": (
-                    list(LANGUAGE_TAGS.keys()),
+                    "STRING",
                     {
-                        "multiselect": True,
-                        "default": [],
-                        "tooltip": "语言标签（可多选，自动映射为 YuE2 官方英文语言标签，如 Mandarin / Cantonese / English / Japanese / Korean）。",
+                        "multiline": False,
+                        "default": "",
+                        "tooltip": "语言标签（逗号分隔，可多选；由节点可视化标签面板自动维护）。",
                     },
                 ),
                 "genre": (
-                    list(GENRE_TAGS.keys()),
+                    "STRING",
                     {
-                        "multiselect": True,
-                        "default": [],
-                        "tooltip": "曲风/风格标签（可多选，自动映射为 YuE2 官方英文曲风标签，如 C-pop / ballad / city pop / rock / jazz）。",
+                        "multiline": False,
+                        "default": "",
+                        "tooltip": "曲风/风格标签（逗号分隔，可多选；由节点可视化标签面板自动维护）。",
                     },
                 ),
                 "vocal": (
-                    list(VOCAL_TAGS.keys()),
+                    "STRING",
                     {
-                        "multiselect": True,
-                        "default": [],
-                        "tooltip": "人声与唱腔标签（可多选，自动映射为 YuE2 官方英文人声标签，如 solo female vocal / warm female vocal / raspy male vocal）。",
+                        "multiline": False,
+                        "default": "",
+                        "tooltip": "人声与唱腔标签（逗号分隔，可多选；由节点可视化标签面板自动维护）。",
                     },
                 ),
                 "instruments": (
-                    list(INSTRUMENT_TAGS.keys()),
+                    "STRING",
                     {
-                        "multiselect": True,
-                        "default": [],
-                        "tooltip": "乐器与编配标签（可多选，自动映射为 YuE2 官方英文乐器标签，如 piano / acoustic guitar / slap bass / brushed drums）。",
+                        "multiline": False,
+                        "default": "",
+                        "tooltip": "乐器与编配标签（逗号分隔，可多选；由节点可视化标签面板自动维护）。",
                     },
                 ),
                 "custom_prompt": (

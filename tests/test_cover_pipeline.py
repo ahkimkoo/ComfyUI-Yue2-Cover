@@ -417,28 +417,58 @@ def test_chunks_to_segments_fallbacks_prevent_empty_asr():
 
 
 def test_style_builder_multiselect_and_zero_llm_chinese_translation():
+    from pathlib import Path
+    import importlib.util
+
+    from yue2_cover_plugin.style_builder import (
+        GENRE_TAGS,
+        INSTRUMENT_TAGS,
+        LANGUAGE_TAGS,
+        VOCAL_TAGS,
+    )
+
     schema = YuE2StyleBuilder.INPUT_TYPES()
     for field in ("language", "genre", "vocal", "instruments"):
         assert field in schema["optional"]
-        assert schema["optional"][field][1]["multiselect"] is True
+        assert schema["optional"][field][0] == "STRING"
     assert "custom_prompt" in schema["optional"]
     assert YuE2StyleBuilder.RETURN_TYPES == ("STRING",)
     assert YuE2StyleBuilder.RETURN_NAMES == ("style",)
 
+    # Verify ComfyUI frontend extension is exported and stays in sync with Python tag maps
+    repo_root = Path(__file__).resolve().parent.parent
+    init_text = (repo_root / "__init__.py").read_text(encoding="utf-8")
+    assert 'WEB_DIRECTORY = "./web"' in init_text
+    js_path = repo_root / "web" / "yue2_style_builder.js"
+    assert js_path.exists()
+    js_text = js_path.read_text(encoding="utf-8")
+    for tag_map in (LANGUAGE_TAGS, GENRE_TAGS, VOCAL_TAGS, INSTRUMENT_TAGS):
+        for label in tag_map:
+            assert f'"{label}"' in js_text, f"Missing tag {label!r} in web/yue2_style_builder.js"
+
     node = YuE2StyleBuilder()
+    # Comma-separated multi-select strings (emitted by the interactive pill UI)
     (style,) = node.build_style(
-        language=["中文/国语"],
-        genre=["华语流行", "抒情慢歌"],
-        vocal=["独唱女声", "温暖女声"],
-        instruments=["钢琴", "木吉他/原声吉他"],
+        language="中文/国语",
+        genre="华语流行, 抒情慢歌",
+        vocal="独唱女声, 温暖女声",
+        instruments="钢琴, 木吉他/原声吉他, 弦乐, 克制轻鼓",
         custom_prompt="伤感、92BPM，无鼓点；自然录音棚，night drive mood",
     )
     assert "Mandarin" in style
     assert "C-pop" in style and "ballad" in style
     assert "solo female vocal" in style and "warm female vocal" in style
-    assert "piano" in style and "acoustic guitar" in style
+    assert "piano" in style and "acoustic guitar" in style and "strings" in style and "restrained drums" in style
     assert "melancholic" in style and "92 BPM" in style and "no drums" in style
     assert "natural studio recording" in style and "night drive mood" in style
+
+    # Python list inputs remain supported for programmatic/API callers
+    (from_lists,) = node.build_style(
+        language=["英语", "中文/国语"],
+        instruments=["钢琴", "电贝斯"],
+    )
+    assert "English" in from_lists and "Mandarin" in from_lists
+    assert "piano" in from_lists and "electric bass" in from_lists
 
     # Compound Chinese phrase segmentation without LLM
     (compound,) = node.build_style(custom_prompt="温暖抒情女声，重鼓点摇滚，120拍")
