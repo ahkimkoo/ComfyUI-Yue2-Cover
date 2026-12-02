@@ -304,7 +304,8 @@ app.registerExtension({
       serialize: false,
       hideOnZoom: false,
     });
-    domWidget.computeSize = (width) => [Math.max(width || 480, 460), 340];
+    domWidget.serialize = false;
+    domWidget.computeSize = (width) => [Math.max(width || 520, 500), 540];
 
     // Place the pill picker ABOVE custom_prompt so users click pills first, then type custom tags below
     const customIdx = (node.widgets || []).findIndex((w) => w.name === "custom_prompt");
@@ -321,8 +322,8 @@ app.registerExtension({
       return r;
     };
 
-    // Set comfortable initial node size so all 4 tag groups are clearly visible
-    node.setSize([Math.max(node.size?.[0] || 0, 520), Math.max(node.size?.[1] || 0, 480)]);
+    // Set comfortable initial node size so all 4 tag groups are clearly visible without scrolling
+    node.setSize([Math.max(node.size?.[0] || 0, 560), Math.max(node.size?.[1] || 0, 680)]);
     refreshUI();
   },
 });

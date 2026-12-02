@@ -1,18 +1,18 @@
 {
   "id": "e10f7c4a-91b2-4e28-8d14-7c92a4018001",
   "revision": 0,
-  "last_node_id": 13,
-  "last_link_id": 22,
+  "last_node_id": 14,
+  "last_link_id": 23,
   "nodes": [
     {
       "id": 1,
       "type": "AudioEncoderLoader",
       "pos": [
-        -120,
-        60
+        -140,
+        40
       ],
       "size": [
-        340,
+        330,
         82
       ],
       "flags": {},
@@ -51,11 +51,11 @@
       "id": 2,
       "type": "LoadAudio",
       "pos": [
-        -120,
-        200
+        -140,
+        170
       ],
       "size": [
-        340,
+        330,
         140
       ],
       "flags": {},
@@ -114,11 +114,11 @@
       "id": 3,
       "type": "SheetSage2AudioToABC",
       "pos": [
-        300,
+        250,
         40
       ],
       "size": [
-        320,
+        310,
         110
       ],
       "flags": {},
@@ -169,12 +169,12 @@
       "id": 10,
       "type": "YuE2AudioToLyrics",
       "pos": [
-        300,
-        200
+        250,
+        190
       ],
       "size": [
-        320,
-        160
+        310,
+        150
       ],
       "flags": {},
       "order": 5,
@@ -213,11 +213,11 @@
       "id": 4,
       "type": "LoadAudio",
       "pos": [
-        -120,
-        440
+        -140,
+        380
       ],
       "size": [
-        340,
+        330,
         140
       ],
       "flags": {},
@@ -276,12 +276,12 @@
       "id": 11,
       "type": "YuE2AudioToLyrics",
       "pos": [
-        300,
-        440
+        250,
+        380
       ],
       "size": [
-        320,
-        160
+        310,
+        150
       ],
       "flags": {},
       "order": 6,
@@ -320,12 +320,12 @@
       "id": 12,
       "type": "YuE2AddTimbre",
       "pos": [
-        680,
-        440
+        250,
+        570
       ],
       "size": [
-        300,
-        160
+        310,
+        150
       ],
       "flags": {},
       "order": 7,
@@ -378,12 +378,12 @@
       "id": 7,
       "type": "CheckpointLoaderSimple",
       "pos": [
-        300,
-        680
+        -140,
+        580
       ],
       "size": [
-        340,
-        98
+        330,
+        110
       ],
       "flags": {},
       "order": 3,
@@ -439,12 +439,12 @@
       "id": 5,
       "type": "YuE2VoiceCover",
       "pos": [
-        1040,
-        120
+        1220,
+        110
       ],
       "size": [
-        440,
-        460
+        420,
+        490
       ],
       "flags": {},
       "order": 8,
@@ -499,6 +499,15 @@
             "name": "lyrics"
           },
           "link": 17
+        },
+        {
+          "localized_name": "style",
+          "name": "style",
+          "type": "STRING",
+          "widget": {
+            "name": "style"
+          },
+          "link": 23
         }
       ],
       "outputs": [
@@ -540,11 +549,11 @@
       "id": 6,
       "type": "SaveAudio",
       "pos": [
-        1560,
-        100
+        1700,
+        40
       ],
       "size": [
-        360,
+        340,
         140
       ],
       "flags": {},
@@ -595,12 +604,12 @@
       "id": 13,
       "type": "PreviewAny",
       "pos": [
-        1560,
-        290
+        1700,
+        220
       ],
       "size": [
-        360,
-        110
+        340,
+        100
       ],
       "flags": {},
       "order": 10,
@@ -631,12 +640,12 @@
       "id": 8,
       "type": "PreviewAny",
       "pos": [
-        1560,
-        440
+        1700,
+        360
       ],
       "size": [
-        360,
-        200
+        340,
+        160
       ],
       "flags": {},
       "order": 11,
@@ -667,12 +676,12 @@
       "id": 9,
       "type": "PreviewAny",
       "pos": [
-        1560,
-        680
+        1700,
+        560
       ],
       "size": [
-        360,
-        180
+        340,
+        160
       ],
       "flags": {},
       "order": 12,
@@ -698,6 +707,44 @@
         "Node name for S&R": "PreviewAny"
       },
       "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "YuE2StyleBuilder",
+      "pos": [
+        620,
+        40
+      ],
+      "size": [
+        560,
+        720
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "title": "YuE2 Style Builder",
+      "inputs": [],
+      "outputs": [
+        {
+          "localized_name": "style",
+          "name": "style",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": [
+            23
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "YuE2StyleBuilder"
+      },
+      "widgets_values": [
+        "中文/国语",
+        "华语流行, 抒情慢歌",
+        "独唱女声, 温暖女声",
+        "钢琴, 木吉他/原声吉他, 弦乐, 克制轻鼓",
+        "自然录音棚，92BPM"
+      ]
     }
   ],
   "links": [
@@ -835,6 +882,14 @@
       1,
       13,
       0,
+      "STRING"
+    ],
+    [
+      23,
+      14,
+      0,
+      5,
+      7,
       "STRING"
     ]
   ],

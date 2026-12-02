@@ -2,7 +2,9 @@
 
 将 [Ornn8/yue2-cover](https://github.com/Ornn8/yue2-cover) 的 **零样本保持音色 AI 歌曲翻唱（Zero-Shot Voice-Prefix Cover）** 完整封装为原生 ComfyUI 插件，无缝结合 [ComfyUI 官方 YuE2 节点](https://docs.comfy.org/tutorials/audio/yue2/yue2) 使用。
 
-无需训练歌手 LoRA、无需微调权重，仅需提供一段 **15–35 秒的目标歌手演唱音频 (`timbre`)**，即可在**保留原曲旋律与结构**（或演唱 AI 新创作乐谱）的同时，用**目标歌手的真实嗓音**配合**全新生成的编曲伴奏**完成整首歌曲演唱。
+无需训练歌手 LoRA、无需微调权重，仅需提供一段 **25–40 秒的目标歌手演唱音频**（通过 `YuE2 Add Timbre` 接入，支持串联多段智能择优），即可在**保留原曲旋律与结构**（或演唱 AI 新创作乐谱）的同时，用**目标歌手的真实嗓音**配合**全新生成的编曲伴奏**完成整首歌曲演唱。
+
+![YuE2 Voice Cover 原曲扒谱翻唱完整工作流](docs/workflow_sheetsage.png)
 
 ---
 
@@ -11,15 +13,16 @@
 1. [与传统换声翻唱及官方 YuE2 翻唱的区别](#1-与传统换声翻唱及官方-yue2-翻唱的区别)
 2. [工作原理](#2-工作原理)
 3. [安装说明](#3-安装说明)
-4. [模型清单与目录结构（默认自动下载至 `checkpoints`）](#4-模型清单与目录结构默认自动下载至-checkpoints)
-5. [节点参数全解（`YuE2 Voice Cover` & `YuE2 Audio to Lyrics`）](#5-节点参数全解)
+4. [模型清单与目录结构（默认自动下载至 `checkpoints`）](#4-模型清单作用与手动下载命令默认自动下载至-checkpoints)
+5. [节点参数全解（4 个解耦节点）](#5-节点参数全解)
 6. [核心知识点与常见问题详解（必读）](#6-核心知识点与常见问题详解必读)
    - [6.1 模型如何加载？为什么需要前置 `CheckpointLoaderSimple`？](#61-模型如何加载为什么需要前置-checkpointloadersimple)
    - [6.2 `style` 是填原曲的风格，还是填改编后的风格？](#62-style-是填原曲的风格还是填改编后的风格)
-   - [6.3 `lyrics` 和 `timbre_lyrics` 分别填什么？有什么区别？必须填吗？](#63-lyrics-和-timbre_lyrics-分别填什么有什么区别必须填吗)
-   - [6.4 音色参考音频 `timbre` 怎么挑选？需要人声分离（干声）吗？](#64-音色参考音频-timbre-怎么挑选需要人声分离干声吗)
+   - [6.3 目标歌词 `lyrics` 和参考音色歌词分别填什么？有什么区别？](#63-目标歌词-lyrics-和参考音色歌词分别填什么有什么区别)
+   - [6.4 音色参考音频怎么挑选？需要人声分离（干声）吗？](#64-音色参考音频怎么挑选需要人声分离干声吗)
    - [6.5 上游官方节点的 `mode`（`full` vs `melody`）怎么选？](#65-上游官方节点的-modefull-vs-melody怎么选)
-7. [典型工作流搭配指南](#7-典型工作流搭配指南)
+   - [6.6 跨性别翻唱音色不稳定（如女声唱男声低音歌变成男声）怎么办？](#66-跨性别翻唱音色不稳定如女声唱男声低音歌变成男声怎么办)
+7. [典型工作流搭配指南（含 ComfyUI 截图）](#7-典型工作流搭配指南)
 8. [缓存机制与环境变量](#8-缓存机制与环境变量)
 9. [致谢与许可协议](#9-致谢与许可协议)
 
@@ -40,11 +43,13 @@
 ```text
 [上游官方节点 SheetSage2AudioToABC 或 YuE2GenerateABC]
                         │
-                        ▼  目标歌曲乐谱 abc (双声部旋律/和弦/BPM/段落)
+                        ▼  目标歌曲乐谱 abc (双声部旋律/和弦/BPM/段落) + 可选 transpose_semitones 移调
                         │
-[目标歌手参考音频 timbre] ──► SheetSage2 自动扒谱 & 最小二乘测速 (true_bpm) + 首音定位
-                        ──► Whisper 自动识别参考音频歌词 (当 timbre_lyrics 留空时)
-                        ──► 原速 / 半速 / 倍速匹配 + <=1.18x 无变调拉伸与首音采样级对齐
+[YuE2 Style Builder] ───┴──► 可视化多选中文标签 (语言/风格/人声/乐器 + 自由中文词) → 标准英文 style
+                        │
+[YuE2 Add Timbre × 1~N] ──► (音频 + 对应歌词，可由 YuE2 Audio to Lyrics 识别)
+                        ──► SheetSage2 自动扒谱 & 最小二乘测速 (true_bpm) + 首音定位
+                        ──► 多段参考智能择优：原速 / 半速 / 倍速匹配 + <=1.18x 无变调拉伸与首音采样级对齐
                         ──► MERT-v2-FullSong (L20) + Joint-v9 Head 编码为 25Hz 语义前缀 Token
                         │
                         ▼
@@ -82,7 +87,7 @@ git clone https://github.com/ahkimkoo/ComfyUI-Yue2-Cover.git ComfyUI-Yue2-Cover
 pip install -r ComfyUI-Yue2-Cover/requirements.txt
 ```
 
-重启 ComfyUI 后，在节点菜单 `audio/yue2` 分类下（或双击画布搜索 `YuE2 Voice Cover` / `YuE2 Audio to Lyrics`）即可找到 **`YuE2 Voice Cover`** 与 **`YuE2 Audio to Lyrics`** 两个节点。
+重启 ComfyUI 后，在节点菜单 `audio/yue2` 分类下（或双击画布搜索 `YuE2`）即可找到全部 4 个节点：**`YuE2 Voice Cover`**、**`YuE2 Add Timbre`**、**`YuE2 Audio to Lyrics`** 与 **`YuE2 Style Builder`**。
 
 ---
 
@@ -116,7 +121,7 @@ pip install -r ComfyUI-Yue2-Cover/requirements.txt
     │       ├── nar_lora_joint_v9_comfyui.safetensors    # [108 MB]  Joint-v9 NAR LoRA
     │       └── 📂 cache/                                # 歌手参考音频扒谱、歌词与语义前缀持久化缓存
     ├── 📂 whisper/
-    │   └── 📂 whisper-large-v3-turbo/                   # [1.62 GB] 标准 HF Whisper 目录（与其他 ComfyUI 节点共享）
+    │   └── 📂 whisper-small/                            # [967 MB] 标准 HF Whisper 目录（默认，与其他 ComfyUI 节点共享）
     └── 📂 audio_encoders/
         └── sheetsage2_bf16.safetensors                  # 软链接指向 checkpoints/sheetsage2_bf16.safetensors
 ```
@@ -157,10 +162,10 @@ curl -L -C - -o "$COVER_DIR/tokenizer_head_joint_v9.safetensors" \
 curl -L -C - -o "$COVER_DIR/nar_lora_joint_v9_comfyui.safetensors" \
   "https://huggingface.co/Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/nar_lora_joint_v9_comfyui.safetensors"
 
-# 6. Whisper large-v3-turbo 标准 HuggingFace 目录 (1.62 GB，存放于 ComfyUI/models/whisper/ 与其他节点共享)
-mkdir -p "$COMFY_DIR/models/whisper/whisper-large-v3-turbo"
-huggingface-cli download openai/whisper-large-v3-turbo \
-  --local-dir "$COMFY_DIR/models/whisper/whisper-large-v3-turbo" \
+# 6. Whisper small 标准 HuggingFace 目录 (967 MB，存放于 ComfyUI/models/whisper/ 与其他节点共享)
+mkdir -p "$COMFY_DIR/models/whisper/whisper-small"
+huggingface-cli download openai/whisper-small \
+  --local-dir "$COMFY_DIR/models/whisper/whisper-small" \
   --include "*.json" "*.txt" "*.safetensors"
 ```
 
@@ -298,22 +303,22 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 
 ---
 
-### 6.3 `lyrics` 和 `timbre_lyrics` 分别填什么？有什么区别？必须填吗？
+### 6.3 目标歌词 `lyrics` 和参考音色歌词分别填什么？有什么区别？
 
 这两者对应的音频对象完全不同，切勿混淆：
 
-| 参数 | 对应哪段旋律 | 填什么内容 | 是否必填 |
+| 参数位置 | 对应哪段旋律 | 填什么内容 | 如何获取 |
 | :--- | :--- | :--- | :--- |
-| **`lyrics`** | **目标歌曲 (`abc`)** | **你希望最终翻唱歌曲唱出来的完整歌词** | **人声歌曲必填**（原词翻唱填原曲词；改词翻唱填新词） |
-| **`timbre_lyrics`** | **音色参考音频 (`timbre`)** | **那段 15–35 秒音色参考音频里歌手原本唱的那几句词** | **不必填（默认留空即可）** |
+| **`YuE2 Voice Cover` 的 `lyrics`** | **目标歌曲 (`abc`)** | **你希望最终翻唱歌曲唱出来的完整歌词** | 原曲翻唱可直接连入 **`YuE2 Audio to Lyrics`**（接入原曲或分离后的原曲纯人声）；改词翻唱直接填新词 |
+| **`YuE2 Add Timbre` 的 `lyrics`** | **音色参考音频 (`audio`)** | **那段 25–40 秒音色参考音频里歌手原本唱的那几句词** | 可直接连入另一个 **`YuE2 Audio to Lyrics`** 节点自动识别并支持网易云查词，也可手动粘贴纯文本（会自动剥离 LRC 时间戳） |
 
 #### 深入理解两者的关系与原理
 零样本保持音色的底层机制，是在推理时将 **`[音色参考片段 + 目标歌曲]`** 拼接成一个连续序列：先把音色参考音频的真实语义 Token 作为开头“强制历史”喂给模型，让模型误以为“开头第一段是我用这个嗓音唱的”，从而顺着同一个嗓音把后面的目标歌曲唱完，最后插件再在精确帧边界把前面的参考片段切掉。
 
 - **为什么需要知道参考片段唱了什么词？**
   把参考片段的歌词放在内部拼接歌词的第一块，能让 YuE2 的歌词游标（Lyric Cursor）准确知道：“前导音频结束的那一刻，参考词刚好唱完；从下一拍目标歌曲的第一小节起，应该准时开口唱 `lyrics` 的第一句”，避免串词或漏句。
-- **为什么 `timbre_lyrics` 默认留空就行？**
-  当 `timbre_lyrics` 留空时，插件会自动调用内置的 **Whisper** 模型转写 `timbre` 音频里的歌词，过滤掉“作词/作曲/字幕”等幻觉词，并以音频 SHA-256 为键保存在本地缓存中（同一个歌手音频只在第一次花 1 秒识别一次）。**只有当你发现某段参考音频伴奏极度嘈杂导致 Whisper 听错严重、影响目标歌曲开头第一句入拍时，才需要手动把参考切片里的那几句词填进 `timbre_lyrics` 覆盖自动识别结果。**
+- **为什么将识词拆分为独立节点 `YuE2 Audio to Lyrics`？**
+  方便你在前置接入自己喜欢的人声分离节点（如 Demucs/UVR5 纯人声）提高识词准确率，`YuE2 Audio to Lyrics` 不对音频做任何额外滤波处理；同时你可以把识别出的歌词连到预览节点检查微调，再传给 `YuE2 Voice Cover` 或 `YuE2 Add Timbre`。
 
 #### `lyrics`（目标歌词）支持的三种填写格式
 1. **官方 YuE2 分段标签格式（推荐）**：
@@ -340,14 +345,14 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 
 ---
 
-### 6.4 音色参考音频 `timbre` 怎么挑选？需要人声分离（干声）吗？
+### 6.4 音色参考音频怎么挑选？需要人声分离（干声）吗？
 
-- **不要做人声分离（不要喂干声）！**
-  直接截取目标歌手**带正常伴奏的正式发行歌曲片段**效果最好。因为 `MERT-v2` 与 `Joint-v9` 真实音频编码器就是在完整混音歌曲上联合训练的，传入 UVR5/Demucs 分离后的干声反而会让模型误以为参考音色没有伴奏空间感，导致生成质量下降。
+- **音色参考音频不要做人声分离（不要喂干声）！**
+  直接截取目标歌手**带正常伴奏的正式发行歌曲片段**接入 `YuE2 Add Timbre` 效果最好。因为 `MERT-v2` 与 `Joint-v9` 真实音频编码器就是在完整混音歌曲上联合训练的，传入 UVR5/Demucs 分离后的干声反而会让模型误以为参考音色没有伴奏空间感，导致生成质量下降。（注：人声分离只建议用于前置给 `YuE2 Audio to Lyrics` 识词，不要喂给 `YuE2 Add Timbre`。）
 - **最佳时长与起点**：
-  建议截取 **20–35 秒** 吐字清晰、人声突出的段落（例如一段主歌或副歌），尽量从开口唱歌前 0.5–1 秒切入，不要包含十几秒的纯前奏。（如果直接传入一整首几分钟的歌，插件会自动帮你截取人声能量最强的约 28 秒窗口）。
+  建议截取 **25–40 秒** 吐字清晰、人声突出的完整乐句段落（例如一段主歌或副歌），尽量从开口唱歌前 0.5–1 秒切入，不要包含十几秒的纯前奏。节点与上游 `Ornn8/yue2-cover` 一致，会对参考音频原样编码而不做私自裁剪，确保音频与参考歌词严格一一对应。
 - **速度（BPM）匹配建议**：
-  插件会自动尝试原速、半速（`half-time`）和倍速（`double-time`）匹配，并将音频无变调拉伸限制在 **`1.18x`** 以内以保护歌手音色不变形。如果目标歌曲与参考音频速度差距实在过大，挑选一首速度与目标歌曲更接近的同歌手片段作为 `timbre`，音色还原度和稳定性会更高。
+  插件会自动尝试原速、半速（`half-time`）和倍速（`double-time`）匹配，并将音频无变调拉伸限制在 **`1.18x`** 以内以保护歌手音色不变形。推荐通过串联多个 **`YuE2 Add Timbre`** 为同一位歌手准备慢歌/中速/快歌 2–3 段参考，插件会自动挑选拉伸率最小的一段。
 
 ---
 
@@ -362,25 +367,44 @@ huggingface-cli download openai/whisper-large-v3-turbo \
 
 ---
 
+### 6.6 跨性别翻唱音色不稳定（如女声唱男声低音歌变成男声）怎么办？
+
+当使用**女声参考音色**去翻唱**男声原曲**（如《蓝莲花》等音域偏低的男声摇滚/民谣）时，原曲乐谱里的大量音符会落在男声低音区（如 `E3–A3`），即使有女声参考前缀，YuE2 仍可能在低音区因为训练先验而“切回男声”。
+
+**稳定音色的三步做法**：
+1. **调高 `transpose_semitones`（最关键）**：在 `YuE2 Voice Cover` 中将 `transpose_semitones` 设为 **`+3` ~ `+5`**（半音，如 `+4` 或 `+5`），将整首乐谱（旋律音符 + 和弦 + 调号）同步升高到女声自然舒适的中音区；反之男声翻唱女声高音歌曲可设为 **`-3` ~ `-5`**。
+2. **明确填写人声性别标签**：在 `YuE2 Style Builder` 的 `人声 Vocal` 中点选 `独唱女声` / `温暖女声`（对应 `solo female vocal, warm female vocal`），避免 `style` 中出现模糊或与参考歌手冲突的性别描述。
+3. **尽量匹配相近曲风与速度的参考片段**：串联 2–3 段该女歌手不同节奏的参考音频，让节点自动挑选 BPM 最接近的一段。
+
+---
+
 ## 7. 典型工作流搭配指南
 
-插件已在 `example_workflows/` 目录及 ComfyUI 网页端左侧 **Workflows（用户保存工作流）** 中内置两条完整工作流：
+插件已在 [`example_workflows/`](example_workflows/) 目录及 ComfyUI 网页端左侧 **Workflows（用户保存工作流）** 中内置两条完整工作流，全面涵盖 4 个节点：
 
-### 工作流一：原曲扒谱 + 保持音色翻唱（`YuE2_音色翻唱_原曲扒谱(SheetSage2).json`）
-适用于：拿一首现成歌曲，保留其旋律，换成目标歌手音色并重新编曲翻唱。
+### 工作流一：原曲扒谱 + 可视化多选风格 + 保持音色翻唱（[`yue2_voice_cover_sheetsage.json`](example_workflows/yue2_voice_cover_sheetsage.json)）
+适用于：拿一首现成歌曲，保留其旋律，通过 `YuE2 Style Builder` 点选全新曲风与多乐器配器，换成目标歌手音色完成翻唱。
+
+![原曲扒谱翻唱完整工作流](docs/workflow_sheetsage.png)
+
 ```text
-[Load Audio Encoder (sheetsage2_bf16)] ──┬──► [SheetSage2 Audio to ABC] ──(abc)──┐
-[LoadAudio (待翻唱原曲)] ─────────────────┘                                       ▼
-[LoadAudio (目标歌手音色参考)] ──────────(timbre)──────────────────────► [YuE2 Voice Cover] ──► [SaveAudio]
+[Load Audio Encoder (sheetsage2_bf16)] ──┬──► [SheetSage2 Audio to ABC] ──(abc)──────────────────────┐
+[LoadAudio (待翻唱原曲)] ─────────────────┼──► [YuE2 Audio to Lyrics] ─────(lyrics)───────────────────┼──► [YuE2 Voice Cover] ──► [SaveAudio]
+[LoadAudio (目标歌手音色参考)] ──────────┼──► [YuE2 Audio to Lyrics] ──► [YuE2 Add Timbre] ──(lib)──┤            ▲
+[YuE2 Style Builder (4组可视化多选标签)] ─────────────────────────────────(style)─────────────────────┤            │
+[CheckpointLoaderSimple (YuE2)] ──────────────────────────────────────────(MODEL, CLIP, VAE)──────────┘            │
 ```
 
-### 工作流二：AI 文生谱 + 指定音色演唱（`YuE2_音色翻唱_文生歌(Text2Music).json`）
-适用于：输入风格与原创歌词，先由官方节点创作曲谱，再用指定歌手的音色把这首新歌演唱出来。
+### 工作流二：AI 文生谱 + 可视化多选风格 + 指定音色演唱（[`yue2_voice_cover_text2music.json`](example_workflows/yue2_voice_cover_text2music.json)）
+适用于：用 `YuE2 Style Builder` 组合目标风格并输入原创歌词，先由官方 `YuE2 Generate ABC` 创作曲谱，再用指定歌手的音色把这首新歌演唱出来。
+
+![AI 文生谱指定音色演唱工作流](docs/workflow_text2music.png)
+
 ```text
-[CheckpointLoaderSimple (YuE2)] ──(CLIP)──► [YuE2 Generate ABC] ──(abc)──┐
-       │                                                                 ▼
-       └──(MODEL, CLIP, VAE 共享显存)──────────────────────────► [YuE2 Voice Cover] ──► [SaveAudio]
-[LoadAudio (目标歌手音色参考)] ──────────(timbre)─────────────────────────▲
+[CheckpointLoaderSimple (YuE2)] ──(CLIP)──► [YuE2 Generate ABC] ──(abc)───────────────────────────┐
+       │                                            ▲                                             ▼
+[YuE2 Style Builder] ───────────(style)─────────────┴────────────────────────────────────► [YuE2 Voice Cover] ──► [SaveAudio]
+[LoadAudio (目标歌手音色参考)] ──► [YuE2 Audio to Lyrics] ──► [YuE2 Add Timbre] ──(lib)───────────▲
 ```
 
 ---
