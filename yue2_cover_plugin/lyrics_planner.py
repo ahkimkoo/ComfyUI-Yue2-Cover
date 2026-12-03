@@ -589,7 +589,13 @@ def build_composite_lyrics_and_ties(
         else composite_abc
     )
 
-    # Verify composite section labels: [ref sections (verse, optional interlude)] + [target sections]
+    clean_ref_lines = [ln.strip() for ln in ref_lyrics if ln.strip()]
+    if not clean_ref_lines:
+        # Omit reference lyrics completely: label the reference prefix `% intro` / `[Intro]` so
+        # YuE2 can never get stuck in block 0 and sing reference lyrics instead of target lyrics.
+        final_abc = re.sub(r"(?m)^% [^\n]+", "% intro", final_abc, count=1)
+
+    # Verify composite section labels: [ref sections (verse/intro, optional interlude)] + [target sections]
     all_labels = [ln[2:].strip() for ln in final_abc.splitlines() if ln.startswith("% ")]
     target_labels = [s["label"] for s in sec_list]
     ref_section_count = len(all_labels) - len(target_labels)
@@ -597,7 +603,7 @@ def build_composite_lyrics_and_ties(
         raise ValueError(f"Composite section label mismatch: {all_labels} vs {target_labels}")
 
     composite_blocks: list[list[str]] = [[] for _ in all_labels]
-    composite_blocks[0] = [ln.strip() for ln in ref_lyrics if ln.strip()]
+    composite_blocks[0] = clean_ref_lines
     for idx, blk in enumerate(target_blocks):
         composite_blocks[ref_section_count + idx] = list(blk)
 

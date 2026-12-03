@@ -117,12 +117,6 @@ def analyze_timbre_reference(
         if stripped and not stripped.startswith("["):
             user_ref_lines.append(stripped)
 
-    if not user_ref_lines:
-        raise ValueError(
-            "Timbre reference audio requires `lyrics`. "
-            "Paste the singer's lyrics or connect `YuE2 Audio to Lyrics` to `YuE2 Add Timbre`."
-        )
-
     wav_np, sr = _audio_dict_to_np(timbre)
     if len(wav_np) < sr:
         raise ValueError("Timbre reference audio must be at least 1 second long.")

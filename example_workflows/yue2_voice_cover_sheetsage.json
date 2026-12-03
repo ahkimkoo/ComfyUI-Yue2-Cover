@@ -709,7 +709,7 @@
         3,
         true,
         0,
-        1.5,
+        1.8,
         360.0
       ],
       "widgets_values_named": {
@@ -722,7 +722,7 @@
         "max_retries": 3,
         "trim_seam": true,
         "transpose_semitones": 0,
-        "cfg_scale": 1.5
+        "cfg_scale": 1.8
       }
     },
     {

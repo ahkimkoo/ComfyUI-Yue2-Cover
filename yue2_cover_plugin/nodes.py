@@ -121,7 +121,7 @@ class YuE2AudioToLyrics:
 
 
 class YuE2AddTimbre:
-    """Chainable Reference Library Builder: `(audio, abc, lyrics, [name], [timbre_lib]) -> timbre_lib`."""
+    """Chainable Reference Library Builder: `(audio, abc, [lyrics], [name], [timbre_lib]) -> timbre_lib`."""
 
     SEARCH_ALIASES = ["yue2 timbre", "add timbre", "timbre library", "reference voice", "参考音色"]
 
@@ -143,16 +143,16 @@ class YuE2AddTimbre:
                         "tooltip": "ABC score of this reference clip. Connect `abc` from official `SheetSage2 Audio to ABC` (no built-in SheetSage2 needed).",
                     },
                 ),
+            },
+            "optional": {
                 "lyrics": (
                     "STRING",
                     {
                         "multiline": True,
                         "default": "",
-                        "tooltip": "Lyrics sung in this reference clip. Connect `YuE2 Audio to Lyrics` or paste manually.",
+                        "tooltip": "Optional lyrics sung in this reference clip. Leave empty to mark the reference prefix as [Intro] with no reference lyrics (0% chance of singing reference lyrics instead of your target lyrics; recommended with cfg_scale >= 1.5). Only fill if you have accurate lyrics matching the clip.",
                     },
                 ),
-            },
-            "optional": {
                 "name": (
                     "STRING",
                     {
@@ -175,15 +175,15 @@ class YuE2AddTimbre:
     FUNCTION = "add_timbre"
     CATEGORY = "audio/yue2"
     DESCRIPTION = (
-        "Bundle one singer reference audio clip with its own SheetSage2 ABC score and lyrics into a `YUE2_TIMBRE_LIB`. "
-        "Chain multiple `YuE2 Add Timbre` nodes to build a multi-clip reference library for automatic selection."
+        "Bundle one singer reference audio clip with its SheetSage2 ABC score (and optional lyrics) into a `YUE2_TIMBRE_LIB`. "
+        "Leave `lyrics` empty to prevent YuE2 from ever singing reference lyrics instead of your target lyrics."
     )
 
     def add_timbre(
         self,
         audio: dict,
         abc: str,
-        lyrics: str,
+        lyrics: str = "",
         name: str = "",
         timbre_lib: list | None = None,
     ):
@@ -193,10 +193,6 @@ class YuE2AddTimbre:
                 "Empty `abc` in `YuE2 Add Timbre`. Connect `SheetSage2 Audio to ABC` (run on this reference audio) to `abc`."
             )
         clean_lyrics = (lyrics or "").strip()
-        if not clean_lyrics:
-            raise ValueError(
-                "Empty `lyrics` in `YuE2 Add Timbre`. Provide the clip's lyrics or connect `YuE2 Audio to Lyrics`."
-            )
         items = list(timbre_lib) if timbre_lib else []
         label = (name or "").strip() or f"timbre_{len(items) + 1}"
         items.append({"name": label, "audio": audio, "abc": clean_abc, "lyrics": clean_lyrics})
@@ -306,11 +302,11 @@ class YuE2VoiceCover:
                 "cfg_scale": (
                     "FLOAT",
                     {
-                        "default": 1.0,
+                        "default": 1.8,
                         "min": 1.0,
                         "max": 3.0,
                         "step": 0.05,
-                        "tooltip": "AR style & lyrics guidance strength. 1.0 = fastest (no CFG); 1.3–2.0 = strongly amplifies your `style` prompt (genre/instruments/vocal) over the reference song's original backing arrangement while preserving singer timbre.",
+                        "tooltip": "AR style & lyrics guidance strength. Default 1.8 strongly locks onto your target `lyrics` and `style` while preserving singer timbre (recommended 1.5–2.2, especially when `YuE2 Add Timbre` lyrics is empty). Lower to 1.0 only for max speed when not changing lyrics/style.",
                     },
                 ),
                 "max_duration": (
@@ -356,7 +352,7 @@ class YuE2VoiceCover:
         max_retries: int = 3,
         trim_seam: bool = True,
         transpose_semitones: int = 0,
-        cfg_scale: float = 1.0,
+        cfg_scale: float = 1.8,
         max_duration: float = 360.0,
         timbre_lib: list | None = None,
     ):
