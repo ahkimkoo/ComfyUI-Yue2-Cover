@@ -121,7 +121,7 @@ class YuE2AudioToLyrics:
 
 
 class YuE2AddTimbre:
-    """Chainable Reference Library Builder: `(audio, lyrics, [name], [timbre_lib]) -> timbre_lib`."""
+    """Chainable Reference Library Builder: `(audio, abc, lyrics, [name], [timbre_lib]) -> timbre_lib`."""
 
     SEARCH_ALIASES = ["yue2 timbre", "add timbre", "timbre library", "reference voice", "参考音色"]
 
@@ -133,6 +133,14 @@ class YuE2AddTimbre:
                     "AUDIO",
                     {
                         "tooltip": "Singer voice reference clip (recommended 25-40s of clear singing, matching Ornn8/yue2-cover).",
+                    },
+                ),
+                "abc": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "",
+                        "tooltip": "ABC score of this reference clip. Connect `abc` from official `SheetSage2 Audio to ABC` (no built-in SheetSage2 needed).",
                     },
                 ),
                 "lyrics": (
@@ -167,17 +175,23 @@ class YuE2AddTimbre:
     FUNCTION = "add_timbre"
     CATEGORY = "audio/yue2"
     DESCRIPTION = (
-        "Bundle one singer reference audio clip with its own lyrics into a `YUE2_TIMBRE_LIB`. "
+        "Bundle one singer reference audio clip with its own SheetSage2 ABC score and lyrics into a `YUE2_TIMBRE_LIB`. "
         "Chain multiple `YuE2 Add Timbre` nodes to build a multi-clip reference library for automatic selection."
     )
 
     def add_timbre(
         self,
         audio: dict,
+        abc: str,
         lyrics: str,
         name: str = "",
         timbre_lib: list | None = None,
     ):
+        clean_abc = (abc or "").strip()
+        if not clean_abc:
+            raise ValueError(
+                "Empty `abc` in `YuE2 Add Timbre`. Connect `SheetSage2 Audio to ABC` (run on this reference audio) to `abc`."
+            )
         clean_lyrics = (lyrics or "").strip()
         if not clean_lyrics:
             raise ValueError(
@@ -185,7 +199,7 @@ class YuE2AddTimbre:
             )
         items = list(timbre_lib) if timbre_lib else []
         label = (name or "").strip() or f"timbre_{len(items) + 1}"
-        items.append({"name": label, "audio": audio, "lyrics": clean_lyrics})
+        items.append({"name": label, "audio": audio, "abc": clean_abc, "lyrics": clean_lyrics})
         return (items,)
 
 
@@ -289,16 +303,20 @@ class YuE2VoiceCover:
                         "tooltip": "Manual key transposition in semitones (0 = unchanged, matching Ornn8/yue2-cover). For cross-gender covers: use +3 to +5 for female vocal covering a male song (prevents switching to male voice), or -3 to -5 for male vocal covering a female song.",
                     },
                 ),
+                "cfg_scale": (
+                    "FLOAT",
+                    {
+                        "default": 1.0,
+                        "min": 1.0,
+                        "max": 3.0,
+                        "step": 0.05,
+                        "tooltip": "AR style & lyrics guidance strength. 1.0 = fastest (no CFG); 1.3–2.0 = strongly amplifies your `style` prompt (genre/instruments/vocal) over the reference song's original backing arrangement while preserving singer timbre.",
+                    },
+                ),
                 "timbre_lib": (
                     "YUE2_TIMBRE_LIB",
                     {
                         "tooltip": "Optional singer reference library from `YuE2 Add Timbre` (chain 1 to N clips). Leave unconnected for pure `style` mode without voice cloning.",
-                    },
-                ),
-                "audio_encoder": (
-                    "AUDIO_ENCODER",
-                    {
-                        "tooltip": "Optional: connect SheetSage2 AUDIO_ENCODER from official Load Audio Encoder.",
                     },
                 ),
             },
@@ -328,8 +346,8 @@ class YuE2VoiceCover:
         max_retries: int = 3,
         trim_seam: bool = True,
         transpose_semitones: int = 0,
+        cfg_scale: float = 1.0,
         timbre_lib: list | None = None,
-        audio_encoder=None,
     ):
         import comfy.model_management
 
@@ -370,6 +388,7 @@ class YuE2VoiceCover:
                 cot_mode=cot_mode,
                 target_seconds=target_seconds,
                 seed=seed,
+                cfg_scale=float(cfg_scale),
             )
             full_audio = synthesize_audio_from_conditioning(
                 model=model,
@@ -398,8 +417,8 @@ class YuE2VoiceCover:
         for idx, entry in enumerate(entries):
             info = analyze_timbre_reference(
                 timbre=entry["audio"],
+                ref_abc=entry["abc"],
                 timbre_lyrics=entry["lyrics"],
-                audio_encoder=audio_encoder,
                 checkpoints_dir=checkpoints_dir,
             )
             info["name"] = entry.get("name") or f"timbre_{idx + 1}"
@@ -469,6 +488,7 @@ class YuE2VoiceCover:
             composite_seconds=comp_plan["composite_seconds"],
             seed=seed,
             max_retries=max_retries,
+            cfg_scale=float(cfg_scale),
         )
 
         # 7. NAR flow-matching synthesis (with Joint-v9 NAR LoRA) + Audio VAE decode

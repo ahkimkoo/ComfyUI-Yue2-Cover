@@ -1,8 +1,8 @@
 {
   "id": "e10f7c4a-91b2-4e28-8d14-7c92a4018002",
   "revision": 0,
-  "last_node_id": 8,
-  "last_link_id": 12,
+  "last_node_id": 10,
+  "last_link_id": 15,
   "nodes": [
     {
       "id": 1,
@@ -208,7 +208,8 @@
           "type": "AUDIO",
           "links": [
             3,
-            8
+            8,
+            14
           ]
         }
       ],
@@ -310,7 +311,8 @@
         32,
         3,
         true,
-        0
+        0,
+        1.5
       ]
     },
     {
@@ -423,6 +425,15 @@
           "link": 3
         },
         {
+          "localized_name": "abc",
+          "name": "abc",
+          "type": "STRING",
+          "widget": {
+            "name": "abc"
+          },
+          "link": 15
+        },
+        {
           "localized_name": "lyrics",
           "name": "lyrics",
           "type": "STRING",
@@ -454,6 +465,7 @@
         "Node name for S&R": "YuE2AddTimbre"
       },
       "widgets_values": [
+        "",
         "",
         "timbre_1"
       ]
@@ -495,6 +507,104 @@
         "独唱女声, 温暖女声",
         "钢琴, 木吉他/原声吉他, 弦乐",
         "92BPM，温暖贝斯"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "AudioEncoderLoader",
+      "pos": [
+        -140,
+        810
+      ],
+      "size": [
+        340,
+        82
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "audio_encoder_name",
+          "name": "audio_encoder_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "audio_encoder_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "AUDIO_ENCODER",
+          "name": "AUDIO_ENCODER",
+          "type": "AUDIO_ENCODER",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "AudioEncoderLoader"
+      },
+      "widgets_values": [
+        "sheetsage2_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "SheetSage2AudioToABC",
+      "pos": [
+        250,
+        810
+      ],
+      "size": [
+        310,
+        110
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "title": "Timbre Audio to ABC",
+      "inputs": [
+        {
+          "localized_name": "audio_encoder",
+          "name": "audio_encoder",
+          "type": "AUDIO_ENCODER",
+          "link": 13
+        },
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 14
+        },
+        {
+          "localized_name": "mode",
+          "name": "mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "abc",
+          "name": "abc",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SheetSage2AudioToABC"
+      },
+      "widgets_values": [
+        "melody"
       ]
     }
   ],
@@ -568,7 +678,7 @@
       6,
       0,
       7,
-      1,
+      2,
       "STRING"
     ],
     [
@@ -593,6 +703,30 @@
       0,
       4,
       5,
+      "STRING"
+    ],
+    [
+      13,
+      9,
+      0,
+      10,
+      0,
+      "AUDIO_ENCODER"
+    ],
+    [
+      14,
+      3,
+      0,
+      10,
+      1,
+      "AUDIO"
+    ],
+    [
+      15,
+      10,
+      0,
+      7,
+      1,
       "STRING"
     ]
   ],

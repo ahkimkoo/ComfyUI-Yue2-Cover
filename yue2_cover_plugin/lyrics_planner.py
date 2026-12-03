@@ -59,15 +59,10 @@ def detect_language(text_or_lines: str | list[str]) -> str:
 
 
 def format_style(style: str, language: str, bpm: int | None = None) -> str:
-    """Format the user's ComfyUI style prompt, hoisting vocal/gender tags to the front for YuE2."""
+    """Format the user's ComfyUI style prompt verbatim (preserving official Language -> Genre -> Vocal -> Instruments order)."""
     cleaned = re.sub(r"[\r\n\t]+", " ", (style or "")).strip()
     cleaned = re.sub(r"\s+", " ", cleaned)
     if cleaned:
-        parts = [p.strip() for p in cleaned.split(",") if p.strip()]
-        vocal_parts = [p for p in parts if re.search(r"\b(female|male|vocal|voice|singer)\b", p, re.I)]
-        other_parts = [p for p in parts if p not in vocal_parts]
-        if vocal_parts and other_parts and parts[0] not in vocal_parts:
-            return ", ".join(vocal_parts + other_parts)
         return cleaned
     singer = {
         "zh": "Mandarin vocal",

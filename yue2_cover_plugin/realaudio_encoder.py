@@ -122,8 +122,10 @@ def extract_mert_l20_features(
     import gc
 
     if device.type == "cuda":
-        comfy.model_management.unload_all_models()
-        comfy.model_management.soft_empty_cache()
+        free_vram = comfy.model_management.get_free_memory(device)
+        if free_vram < 4 * (1024 ** 3):
+            comfy.model_management.unload_all_models()
+            comfy.model_management.soft_empty_cache()
 
     chunk_samples = 24000 * 30
     chunks = [mono24[s : s + chunk_samples] for s in range(0, len(mono24), chunk_samples)]

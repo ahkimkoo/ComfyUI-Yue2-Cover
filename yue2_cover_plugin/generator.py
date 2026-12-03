@@ -26,6 +26,7 @@ SEAM_FADE = 0.03
 
 _CACHED_CHECKPOINT = {"path": None, "bundle": None}
 _CACHED_LORA_SD = {"path": None, "sd": None}
+_CACHED_NAR_LORA_MODEL = {"key": None, "base_model": None, "patched": None}
 
 
 def load_yue2_bundle(ckpt_name: str, checkpoints_dir: str | Path | None = None):
@@ -75,6 +76,14 @@ def apply_nar_v9_lora(model, checkpoints_dir: str | Path | None = None, strength
         return model
 
     lora_path = ensure_model("nar_lora_v9_comfyui", checkpoints_dir)
+    cache_key = (id(model), str(lora_path), float(strength))
+    if (
+        _CACHED_NAR_LORA_MODEL["key"] == cache_key
+        and _CACHED_NAR_LORA_MODEL["base_model"] is model
+        and _CACHED_NAR_LORA_MODEL["patched"] is not None
+    ):
+        return _CACHED_NAR_LORA_MODEL["patched"]
+
     if _CACHED_LORA_SD["path"] != str(lora_path) or _CACHED_LORA_SD["sd"] is None:
         _CACHED_LORA_SD["sd"] = comfy.utils.load_torch_file(str(lora_path), safe_load=True)
         _CACHED_LORA_SD["path"] = str(lora_path)
@@ -82,6 +91,9 @@ def apply_nar_v9_lora(model, checkpoints_dir: str | Path | None = None, strength
     model_lora, _ = comfy.sd.load_lora_for_models(
         model, None, _CACHED_LORA_SD["sd"], strength_model=strength, strength_clip=0.0
     )
+    _CACHED_NAR_LORA_MODEL["key"] = cache_key
+    _CACHED_NAR_LORA_MODEL["base_model"] = model
+    _CACHED_NAR_LORA_MODEL["patched"] = model_lora
     return model_lora
 
 

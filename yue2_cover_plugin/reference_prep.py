@@ -23,17 +23,15 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from .abc_tools import AbcError, beat_tempo, one_section, parse_abc, strip_chords
+from .abc_tools import AbcError, one_section, parse_abc, sanitize_target_abc, strip_chords
 from .compose_score import compose
-from .downloader import ensure_model, get_checkpoints_dir
+from .downloader import get_checkpoints_dir
 
 logger = logging.getLogger("ComfyUI-Yue2-Cover")
 
 MAX_STRETCH = 1.18
-PREP_VERSION = 5
+PREP_VERSION = 6
 READINGS = (("half-time", 2), ("double-time", 0.5))
-
-_CACHED_SHEETSAGE = {"path": None, "encoder": None}
 
 
 def _audio_dict_to_np(timbre: dict) -> tuple[np.ndarray, int]:
@@ -50,25 +48,6 @@ def _audio_dict_to_np(timbre: dict) -> tuple[np.ndarray, int]:
     if wav_np.shape[1] > 2:
         wav_np = wav_np[:, :2]
     return np.ascontiguousarray(wav_np, dtype=np.float32), sr
-
-
-def _get_sheetsage_encoder(audio_encoder=None, checkpoints_dir: str | Path | None = None):
-    """Return a loaded SheetSage2AudioEncoder (reusing connected input or cached checkpoint)."""
-    if audio_encoder is not None and hasattr(audio_encoder, "model") and hasattr(audio_encoder.model, "transcribe"):
-        return audio_encoder
-
-    sheetsage_path = ensure_model("sheetsage2", checkpoints_dir)
-    if _CACHED_SHEETSAGE["path"] == str(sheetsage_path) and _CACHED_SHEETSAGE["encoder"] is not None:
-        return _CACHED_SHEETSAGE["encoder"]
-
-    import comfy.audio_encoders.audio_encoders
-    import comfy.utils
-
-    sd = comfy.utils.load_torch_file(str(sheetsage_path), safe_load=True)
-    enc = comfy.audio_encoders.audio_encoders.load_audio_encoder_from_sd(sd)
-    _CACHED_SHEETSAGE["path"] = str(sheetsage_path)
-    _CACHED_SHEETSAGE["encoder"] = enc
-    return enc
 
 
 def _ensure_vocal_notes_in_ref_abc(raw_abc: str) -> tuple[str, bool]:
@@ -119,14 +98,18 @@ def _ensure_vocal_notes_in_ref_abc(raw_abc: str) -> tuple[str, bool]:
 
 def analyze_timbre_reference(
     timbre: dict,
+    ref_abc: str,
     timbre_lyrics: str,
-    audio_encoder=None,
     checkpoints_dir: str | Path | None = None,
 ) -> dict:
-    """Analyze singer `timbre` AUDIO verbatim (matching Ornn8/yue2-cover/tools/add_reference.py — no cropping)."""
+    """Prepare singer `timbre` AUDIO using externally transcribed `ref_abc` (e.g. from `SheetSage2 Audio to ABC`)."""
     import comfy.audio
-    import comfy.model_management
-    from comfy.audio_encoders.sheetsage2_abc import events_to_abc
+
+    raw_abc_input = (ref_abc or "").strip()
+    if not raw_abc_input:
+        raise ValueError(
+            "Timbre reference audio requires `abc` (connect `SheetSage2 Audio to ABC` for the reference audio to `YuE2 Add Timbre`)."
+        )
 
     user_ref_lines = []
     for raw_ln in (timbre_lyrics or "").splitlines():
@@ -136,8 +119,8 @@ def analyze_timbre_reference(
 
     if not user_ref_lines:
         raise ValueError(
-            "Timbre reference audio requires `timbre_lyrics`. "
-            "Paste the singer's lyrics or connect `YuE2 Audio to Lyrics` to `timbre_lyrics`."
+            "Timbre reference audio requires `lyrics`. "
+            "Paste the singer's lyrics or connect `YuE2 Audio to Lyrics` to `YuE2 Add Timbre`."
         )
 
     wav_np, sr = _audio_dict_to_np(timbre)
@@ -156,9 +139,10 @@ def analyze_timbre_reference(
     duration_sec = len(wav_48k) / 48000.0
 
     audio_hash = hashlib.sha256(wav_48k.tobytes()).hexdigest()[:24]
+    abc_hash = hashlib.sha256(raw_abc_input.encode("utf-8")).hexdigest()[:12]
     cache_dir = get_checkpoints_dir(checkpoints_dir) / "yue2_cover" / "cache" / audio_hash
-    meta_file = cache_dir / "ref_meta.json"
-    score_file = cache_dir / "ref_score.abc"
+    meta_file = cache_dir / f"ref_meta_{abc_hash}.json"
+    score_file = cache_dir / f"ref_score_{abc_hash}.abc"
     wav_file = cache_dir / "ref_48k.flac"
 
     if meta_file.exists() and score_file.exists() and wav_file.exists():
@@ -174,55 +158,34 @@ def analyze_timbre_reference(
             }
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    sf.write(str(wav_file), wav_48k, 48000, format="FLAC")
+    if not wav_file.exists():
+        sf.write(str(wav_file), wav_48k, 48000, format="FLAC")
 
-    # Transcribe reference audio melody/beats with ComfyUI's native SheetSage2
-    sheetsage = _get_sheetsage_encoder(audio_encoder=audio_encoder, checkpoints_dir=checkpoints_dir)
-    mono_24k = comfy.audio.resample(wav_48k_t.float().mean(dim=1), 48000, 24000)  # [1, N_24k]
-    comfy.model_management.load_model_gpu(sheetsage.patcher)
-    events = sheetsage.model.transcribe(mono_24k.to(sheetsage.load_device))
-    if audio_encoder is None and str(sheetsage.load_device) == "cpu":
-        _CACHED_SHEETSAGE["encoder"] = None
-        _CACHED_SHEETSAGE["path"] = None
-        del sheetsage
-        __import__("gc").collect()
-    raw_abc = events_to_abc(events, mono_24k.shape[-1] / 24000.0, melody_only=False)
-    raw_abc, used_ins = _ensure_vocal_notes_in_ref_abc(raw_abc)
-    ref_abc = one_section(raw_abc)
-    parsed = parse_abc(ref_abc)
+    # Normalize externally transcribed reference ABC (no built-in SheetSage2 needed)
+    clean_abc = sanitize_target_abc(raw_abc_input)
+    clean_abc, _used_ins = _ensure_vocal_notes_in_ref_abc(clean_abc)
+    normalized_ref_abc = one_section(clean_abc)
+    parsed = parse_abc(normalized_ref_abc)
 
-    beats = [
-        float(ev["time"])
-        for ev in events
-        if "eighth_position" in ev["values"].get("rhythm", {})
-    ]
-    true_bpm = round(beat_tempo(beats), 3) if len(beats) >= 2 else float(parsed.bpm)
-
-    target_track = 1 if used_ins else 0
-    vocal_onsets = sorted(
-        float(ev["time"])
-        for ev in events
-        for nt in ev["values"].get("melody", ())
-        if nt["track"] == target_track
-    )
-    first_note_sec = vocal_onsets[0] if vocal_onsets else 0.0
-    first_note_q = str(Fraction(parsed.voices["Vocal"].notes[0][0]))
+    true_bpm = float(parsed.bpm)
+    first_note_q = Fraction(parsed.voices["Vocal"].notes[0][0])
+    first_note_sec = float(first_note_q) * 60.0 / true_bpm
 
     meta = {
         "prep_version": PREP_VERSION,
         "score_bpm": parsed.bpm,
         "true_bpm": true_bpm,
         "first_note_seconds": round(first_note_sec, 4),
-        "first_note_quarter": first_note_q,
+        "first_note_quarter": str(first_note_q),
         "seconds": round(duration_sec, 3),
         "score_quarters": str(Fraction(parsed.voices["Vocal"].time)),
     }
-    score_file.write_text(ref_abc, encoding="utf-8")
+    score_file.write_text(normalized_ref_abc, encoding="utf-8")
     meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return {
         **meta,
-        "score_abc": ref_abc,
+        "score_abc": normalized_ref_abc,
         "wav_path": wav_file,
         "lyrics": user_ref_lines,
         "audio_hash": audio_hash,

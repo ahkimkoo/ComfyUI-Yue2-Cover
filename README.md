@@ -47,8 +47,7 @@
                         │
 [YuE2 Style Builder] ───┴──► 可视化多选中文标签 (语言/风格/人声/乐器 + 自由中文词) → 标准英文 style
                         │
-[YuE2 Add Timbre × 1~N] ──► (音频 + 对应歌词，可由 YuE2 Audio to Lyrics 识别)
-                        ──► SheetSage2 自动扒谱 & 最小二乘测速 (true_bpm) + 首音定位
+[YuE2 Add Timbre × 1~N] ──► (音频 + 外部 SheetSage2 ABC + 对应歌词，无内置重复扒谱)
                         ──► 多段参考智能择优：原速 / 半速 / 倍速匹配 + <=1.18x 无变调拉伸与首音采样级对齐
                         ──► MERT-v2-FullSong (L20) + Joint-v9 Head 编码为 25Hz 语义前缀 Token
                         │
@@ -213,8 +212,8 @@ huggingface-cli download openai/whisper-small \
 | **`max_retries`** | `INT` | `3` | `1` ~ `6`（推荐 `3`） | 早停自动重试次数。若 YuE2 在参考前缀后提前结束，自动换派生种子重试。 |
 | **`trim_seam`** | `BOOLEAN` | `True` | `True` / `False` | 切除前导参考音频后，自动检测并切除开头 15 秒内可能残留的静音间隙（`<-60 dB` 且持续 `>=0.4s`）并做 30ms 平滑淡入。 |
 | **`transpose_semitones`** | `INT` | `0` | `-12` ~ `+12`（步长 `1`） | **手动全谱移调（半音数）**。默认 `0`（不改动原谱，与 `Ornn8/yue2-cover` 一致）。**跨性别翻唱稳定音色的关键参数**：女声翻唱男声低音歌曲（如《蓝莲花》）建议设为 **`+3` ~ `+5`**，可彻底避免 YuE2 在低音区切回男声，同时保持参考女声的自然中音质感；男声翻唱女声高音歌曲建议设为 **`-3` ~ `-5`**。 |
+| **`cfg_scale`** | `FLOAT` | `1.0` | `1.0` ~ `3.0`（步长 `0.05`） | **AR 风格与歌词引导强度（CFG）**。`1.0` 最快（无 CFG）；若希望在保留参考歌手音色的同时**强力遵守 `style` 提示词（改曲风、换乐器、打破参考音频自带编曲惯性）**，推荐设为 **`1.3` ~ `2.0`**（示例工作流默认 `1.5`）。 |
 | **`timbre_lib`** | `YUE2_TIMBRE_LIB` | *(未连接)* | 参考音色库 | 可选：接入一个或多个串联的 **`YuE2 Add Timbre`** 输出。不连接时自动进入纯 `style` 模式。 |
-| **`audio_encoder`** | `AUDIO_ENCODER` | *(未连接)* | SheetSage2 编码器 | 可选：接入官方 `Load Audio Encoder (sheetsage2)` 输出以复用显存实例。 |
 
 #### 输出（Outputs）
 
@@ -230,6 +229,7 @@ huggingface-cli download openai/whisper-small \
 | 参数名 | 必填/可选 | 类型 | 默认值 | 详细作用与推荐设置 |
 | :--- | :---: | :--- | :---: | :--- |
 | **`audio`** | 必填 | `AUDIO` | *(连线输入)* | 目标歌手音色参考音频（推荐 25–40s 完整乐句人声，原样编码不做裁剪，与 `Ornn8/yue2-cover` 一致）。 |
+| **`abc`** | 必填 | `STRING` | `""` | 该段参考音频的 ABC 乐谱：直接接入上游官方 **`SheetSage2 Audio to ABC`** 的输出即可（插件不再内置重复的 SheetSage2 扒谱）。 |
 | **`lyrics`** | 必填 | `STRING` | `""` | 该段参考音频中歌手所唱的歌词（支持直接连接 **`YuE2 Audio to Lyrics`** 输出，自动剥离 LRC 时间戳）。 |
 | **`name`** | 可选 | `STRING` | `""` | 为该段参考音色起一个易读的名称（如 `慢歌抒情`、`摇滚快歌`），留空自动编号 `timbre_1`、`timbre_2`…。 |
 | **`timbre_lib`** | 可选 | `YUE2_TIMBRE_LIB` | *(未连接)* | 接入上一个 `YuE2 Add Timbre` 的输出，即可无限串联多段参考音色。 |
@@ -371,10 +371,10 @@ huggingface-cli download openai/whisper-small \
 
 当使用**女声参考音色**去翻唱**男声原曲**（如《蓝莲花》等音域偏低的男声摇滚/民谣）时，原曲乐谱里的大量音符会落在男声低音区（如 `E3–A3`），即使有女声参考前缀，YuE2 仍可能在低音区因为训练先验而“切回男声”。
 
-**稳定音色的三步做法**：
-1. **调高 `transpose_semitones`（最关键）**：在 `YuE2 Voice Cover` 中将 `transpose_semitones` 设为 **`+3` ~ `+5`**（半音，如 `+4` 或 `+5`），将整首乐谱（旋律音符 + 和弦 + 调号）同步升高到女声自然舒适的中音区；反之男声翻唱女声高音歌曲可设为 **`-3` ~ `-5`**。
-2. **明确填写人声性别标签**：在 `YuE2 Style Builder` 的 `人声 Vocal` 中点选 `独唱女声` / `温暖女声`（对应 `solo female vocal, warm female vocal`），避免 `style` 中出现模糊或与参考歌手冲突的性别描述。
-3. **尽量匹配相近曲风与速度的参考片段**：串联 2–3 段该女歌手不同节奏的参考音频，让节点自动挑选 BPM 最接近的一段。
+**稳定音色与强力遵守 `style` 的三步做法**：
+1. **调高 `transpose_semitones`（最关键）**：在 `YuE2 Voice Cover` 中将 `transpose_semitones` 设为 **`+3` ~ `+5`**（半音，如 `+4` 或 `+5`），将整首乐谱同步升高到女声自然舒适的中音区；反之男声翻唱女声高音歌曲可设为 **`-3` ~ `-5`**。
+2. **使用 `melody` 模式 + 调高 `cfg_scale`（`1.3` ~ `2.0`）**：将上游原曲的 `SheetSage2 Audio to ABC` 设为 **`melody`**（与官方翻唱工作流一致，解除原曲和弦束缚），并将 `YuE2 Voice Cover` 的 `cfg_scale` 设为 **`1.5`** 左右，可抵消参考音频自带背景编曲的惯性，同时保留参考歌手音色并强力放大 `style` 提示词。
+3. **明确填写人声性别标签**：在 `YuE2 Style Builder` 的 `人声 Vocal` 中点选 `独唱女声` / `温暖女声`（对应 `solo female vocal, warm female vocal`），避免 `style` 中出现模糊或与参考歌手冲突的性别描述。
 
 ---
 
@@ -388,11 +388,12 @@ huggingface-cli download openai/whisper-small \
 ![原曲扒谱翻唱完整工作流](docs/workflow_sheetsage.png)
 
 ```text
-[Load Audio Encoder (sheetsage2_bf16)] ──┬──► [SheetSage2 Audio to ABC] ──(abc)──────────────────────┐
-[LoadAudio (待翻唱原曲)] ─────────────────┼──► [YuE2 Audio to Lyrics] ─────(lyrics)───────────────────┼──► [YuE2 Voice Cover] ──► [SaveAudio]
-[LoadAudio (目标歌手音色参考)] ──────────┼──► [YuE2 Audio to Lyrics] ──► [YuE2 Add Timbre] ──(lib)──┤            ▲
-[YuE2 Style Builder (4组可视化多选标签)] ─────────────────────────────────(style)─────────────────────┤            │
-[CheckpointLoaderSimple (YuE2)] ──────────────────────────────────────────(MODEL, CLIP, VAE)──────────┘            │
+[Load Audio Encoder (sheetsage2_bf16)] ──┬──► [Source Audio to ABC (melody)] ──(abc)───────────────────────────┐
+[LoadAudio (待翻唱原曲)] ─────────────────┼──► [Source Audio to Lyrics] ────────(lyrics)────────────────────────┼──► [YuE2 Voice Cover (cfg_scale=1.5)] ──► [PreviewAudio / SaveAudio]
+[LoadAudio (目标歌手音色参考)] ──────────┼──► [Timbre Audio to ABC (melody)] ──┐                               │            ▲
+                                         └──► [Timbre Audio to Lyrics] ────────┴──► [YuE2 Add Timbre] ──(lib)──┤            │
+[YuE2 Style Builder (4组可视化多选标签)] ───────────────────────────────────────────(style)─────────────────────┤            │
+[CheckpointLoaderSimple (YuE2)] ────────────────────────────────────────────────────(MODEL, CLIP, VAE)──────────┘            │
 ```
 
 ### 工作流二：AI 文生谱 + 可视化多选风格 + 指定音色演唱（[`yue2_voice_cover_text2music.json`](example_workflows/yue2_voice_cover_text2music.json)）
@@ -401,10 +402,11 @@ huggingface-cli download openai/whisper-small \
 ![AI 文生谱指定音色演唱工作流](docs/workflow_text2music.png)
 
 ```text
-[CheckpointLoaderSimple (YuE2)] ──(CLIP)──► [YuE2 Generate ABC] ──(abc)───────────────────────────┐
-       │                                            ▲                                             ▼
-[YuE2 Style Builder] ───────────(style)─────────────┴────────────────────────────────────► [YuE2 Voice Cover] ──► [SaveAudio]
-[LoadAudio (目标歌手音色参考)] ──► [YuE2 Audio to Lyrics] ──► [YuE2 Add Timbre] ──(lib)───────────▲
+[CheckpointLoaderSimple (YuE2)] ──(CLIP)──► [YuE2 Generate ABC] ──(abc)────────────────────────────────────┐
+       │                                            ▲                                                      ▼
+[YuE2 Style Builder] ───────────(style)─────────────┴─────────────────────────────────────────────► [YuE2 Voice Cover (cfg_scale=1.5)] ──► [SaveAudio]
+[LoadAudio (参考音色)] ──┬──► [Timbre Audio to ABC (melody)] ──┐                                           ▲
+                        └──► [Timbre Audio to Lyrics] ────────┴──► [YuE2 Add Timbre] ──(lib)──────────────┘
 ```
 
 ---
