@@ -82,6 +82,7 @@ def test_node_schema_matches_requirements():
         "trim_seam",
         "transpose_semitones",
         "cfg_scale",
+        "max_duration",
         "timbre_lib",
     ]
     assert cover_schema["optional"]["transpose_semitones"][1]["default"] == 0
@@ -90,6 +91,9 @@ def test_node_schema_matches_requirements():
     assert cover_schema["optional"]["cfg_scale"][1]["default"] == 1.0
     assert cover_schema["optional"]["cfg_scale"][1]["min"] == 1.0
     assert cover_schema["optional"]["cfg_scale"][1]["max"] == 3.0
+    assert cover_schema["optional"]["max_duration"][1]["default"] == 360.0
+    assert cover_schema["optional"]["max_duration"][1]["min"] == 0.0
+    assert cover_schema["optional"]["max_duration"][1]["max"] == 900.0
     for removed in ("ckpt_name", "timbre", "timbre_lyrics", "timbre_2", "timbre_3", "timbre_4", "source_audio", "lyrics_lookup", "asr_language", "whisper_model", "auto_key_match", "audio_encoder"):
         assert removed not in cover_schema["optional"]
     assert YuE2VoiceCover.RETURN_TYPES == ("AUDIO", "STRING")

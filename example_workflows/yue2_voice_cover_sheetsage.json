@@ -709,7 +709,8 @@
         3,
         true,
         0,
-        1.5
+        1.5,
+        360.0
       ],
       "widgets_values_named": {
         "abc": "",

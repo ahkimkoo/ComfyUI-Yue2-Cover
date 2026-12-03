@@ -313,6 +313,16 @@ class YuE2VoiceCover:
                         "tooltip": "AR style & lyrics guidance strength. 1.0 = fastest (no CFG); 1.3–2.0 = strongly amplifies your `style` prompt (genre/instruments/vocal) over the reference song's original backing arrangement while preserving singer timbre.",
                     },
                 ),
+                "max_duration": (
+                    "FLOAT",
+                    {
+                        "default": 360.0,
+                        "min": 0.0,
+                        "max": 900.0,
+                        "step": 1.0,
+                        "tooltip": "Maximum output song duration in seconds (matches official YuE2GenerateMusic; 0 = unlimited / follow full ABC score). Set to e.g. 30–60s for fast timbre/style preview on long songs.",
+                    },
+                ),
                 "timbre_lib": (
                     "YUE2_TIMBRE_LIB",
                     {
@@ -347,6 +357,7 @@ class YuE2VoiceCover:
         trim_seam: bool = True,
         transpose_semitones: int = 0,
         cfg_scale: float = 1.0,
+        max_duration: float = 360.0,
         timbre_lib: list | None = None,
     ):
         import comfy.model_management
@@ -389,6 +400,7 @@ class YuE2VoiceCover:
                 target_seconds=target_seconds,
                 seed=seed,
                 cfg_scale=float(cfg_scale),
+                max_duration=float(max_duration),
             )
             full_audio = synthesize_audio_from_conditioning(
                 model=model,
@@ -489,6 +501,7 @@ class YuE2VoiceCover:
             seed=seed,
             max_retries=max_retries,
             cfg_scale=float(cfg_scale),
+            max_duration=float(max_duration),
         )
 
         # 7. NAR flow-matching synthesis (with Joint-v9 NAR LoRA) + Audio VAE decode

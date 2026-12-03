@@ -288,16 +288,24 @@ def generate_voice_cover_conditioning(
     top_k: int = 100,
     repetition_penalty: float = 1.2,
     cfg_scale: float = 1.0,
+    max_duration: float = 360.0,
 ) -> tuple[list, float, dict]:
     """Run Forced-Prefix AR with Ornn8/yue2-cover's multi-seed early-stop retry and return ComfyUI CONDITIONING."""
     import comfy.model_management
     from comfy.text_encoders.yue2 import ABC_END, ABC_START, CODEC_OFFSET, FRAMES_PER_SECOND, MUSIC_START
 
     forced = [int(c) + CODEC_OFFSET for c in semantic_prefix_codes.tolist()]
-    requested_total_frames = max(
-        len(forced) + 25,
-        math.ceil(composite_seconds * FRAMES_PER_SECOND * 1.12),
+    auto_new_frames = max(
+        25,
+        math.ceil(composite_seconds * FRAMES_PER_SECOND * 1.12) - len(forced),
     )
+    if max_duration and max_duration > 0:
+        capped_new_frames = min(auto_new_frames, max(25, round(float(max_duration) * FRAMES_PER_SECOND)))
+        effective_target_seconds = min(target_seconds, float(max_duration))
+    else:
+        capped_new_frames = auto_new_frames
+        effective_target_seconds = target_seconds
+    requested_total_frames = len(forced) + capped_new_frames
 
     tokens = clip.tokenize(
         style,
@@ -347,7 +355,7 @@ def generate_voice_cover_conditioning(
             "use a shorter voice reference clip or shorter score."
         )
 
-    min_song_seconds = min(target_seconds * 0.5, max(2.0, min(10.0, target_seconds * 0.8)))
+    min_song_seconds = min(effective_target_seconds * 0.5, max(2.0, min(10.0, effective_target_seconds * 0.8)))
     min_new_frames = min(remaining_tokens - 1, max(1, math.ceil(min_song_seconds * FRAMES_PER_SECOND)))
 
     # Build deterministic seed schedule from user seed + fresh retries
@@ -438,11 +446,16 @@ def generate_style_only_conditioning(
     top_k: int = 100,
     repetition_penalty: float = 1.2,
     cfg_scale: float = 1.0,
+    max_duration: float = 360.0,
 ) -> tuple[list, float, dict]:
     """Run standard YuE2 AR conditioning without a forced voice prefix (pure `style`-driven mode)."""
     from comfy.text_encoders.yue2 import FRAMES_PER_SECOND
 
-    requested_frames = max(50, math.ceil(target_seconds * FRAMES_PER_SECOND * 1.12))
+    auto_frames = max(50, math.ceil(target_seconds * FRAMES_PER_SECOND * 1.12))
+    if max_duration and max_duration > 0:
+        requested_frames = min(auto_frames, max(25, round(float(max_duration) * FRAMES_PER_SECOND)))
+    else:
+        requested_frames = auto_frames
     tokens = clip.tokenize(
         style,
         lyrics=target_lyrics,
